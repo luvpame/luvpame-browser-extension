@@ -3,7 +3,12 @@ export const HEADER_SELECTORS = [
   "h1.gh-header-title",
   "main h1",
 ] as const;
-export const TITLE_SELECTORS = ["[data-testid='issue-title']", ".markdown-title", "bdi"] as const;
+export const TITLE_SELECTORS = [
+  "[data-testid='issue-title']",
+  ".markdown-title",
+  "bdi",
+  "span[data-component='Text']:not(.sr-only)",
+] as const;
 export const TITLE_NOISE_PATTERNS = [/^#\d+$/, /^Edit title$/i] as const;
 
 export const ACTIONS_CONTAINER_CLASS = "github-enhancer-pr-copy-actions";

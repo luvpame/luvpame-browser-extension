@@ -34,6 +34,28 @@ describe("findReviewOpener", () => {
     },
   );
 
+  it("finds only the primary exterior telemetry opener while the dialog is open", () => {
+    document.body.innerHTML = `
+      <button data-component="Button" type="button" data-telemetry-action="pull_requests.review.cancel" data-variant="primary">
+        <span data-component="buttonContent">
+          <span data-component="text"><span>Submit comments</span><span>Comments</span></span>
+        </span>
+        <span data-component="trailingAction"><svg></svg></span>
+      </button>
+      <div role="dialog">
+        <button type="button" data-telemetry-action="pull_requests.review.cancel" data-variant="invisible" aria-label="Close"></button>
+        <textarea></textarea>
+        <input type="radio" name="reviewEvent" value="approve">
+        <button type="button" data-telemetry-action="pull_requests.review.cancel" data-variant="default">Cancel</button>
+        <button type="submit" data-telemetry-action="pull_requests.review.submit">Submit review</button>
+      </div>`;
+
+    const exteriorButton = document.querySelector<HTMLButtonElement>("body > button");
+
+    expect(exteriorButton).not.toBeNull();
+    expect(findReviewOpener(document)).toBe(exteriorButton);
+  });
+
   it("does not treat a submit button with the review action as the opener", () => {
     document.body.innerHTML =
       '<button type="submit" data-dd-action-name="pull_requests.review.open">Submit review</button>';
@@ -322,6 +344,49 @@ describe("prepareApprovalReview", () => {
     expect(textarea?.value).toBe("LGTM!!\n\n\n![LGTM](https://example.com/lgtm.gif)");
     expect(textarea?.selectionStart).toBe(8);
     expect(textarea?.selectionEnd).toBe(8);
+    expect(document.activeElement).toBe(textarea);
+  });
+
+  it("prepares a review opened by the current telemetry review control", async () => {
+    document.body.innerHTML = `
+      <button data-component="Button" type="button" data-telemetry-action="pull_requests.review.open" data-variant="primary">
+        <span data-component="buttonContent">
+          <span data-component="text"><span>Submit comments</span><span>Comments</span></span>
+        </span>
+        <span data-component="trailingAction"><svg></svg></span>
+      </button>`;
+
+    const opener = document.querySelector<HTMLButtonElement>("body > button");
+    if (!opener) {
+      throw new Error("Test review opener was not created");
+    }
+    opener.addEventListener("click", () => {
+      opener.setAttribute("data-telemetry-action", "pull_requests.review.cancel");
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        `<div role="dialog">
+          <button type="button" data-telemetry-action="pull_requests.review.cancel" data-variant="invisible" aria-label="Close"></button>
+          <textarea>Existing draft</textarea>
+          <input type="radio" name="reviewEvent" value="comment">
+          <input type="radio" name="reviewEvent" value="approve">
+          <input type="radio" name="reviewEvent" value="request changes">
+          <button type="button" data-telemetry-action="pull_requests.review.cancel" data-variant="default">Cancel</button>
+          <button type="submit" data-telemetry-action="pull_requests.review.submit">Submit review</button>
+        </div>`,
+      );
+    });
+
+    const result = await prepareApprovalReview(document, {
+      text: "Prepared review",
+      cursorOffset: 9,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(document.querySelector<HTMLInputElement>('input[value="approve"]')?.checked).toBe(true);
+    const textarea = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea');
+    expect(textarea?.value).toBe("Prepared review");
+    expect(textarea?.selectionStart).toBe(9);
+    expect(textarea?.selectionEnd).toBe(9);
     expect(document.activeElement).toBe(textarea);
   });
 

@@ -52,6 +52,33 @@ describe("github-pr-copy", () => {
     ]);
   });
 
+  it("copies the visible title from the current PR header without the PR number", () => {
+    document.body.innerHTML = `
+      <main>
+        <h1 class="lh-condensed inlineTitle__abc123 title__abc123 prc-Heading-Heading-abc123">
+          <span class="f1 text-normal markdownTitle__abc123" data-component="Text">chat: Make automation tools available in editor windows</span>
+          <span class="sr-only"> - #<!-- -->351531</span>
+        </h1>
+      </main>
+    `;
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, {
+      clipboard: { writeText },
+    });
+
+    expect(ensurePrCopyButtons(document, "https://github.com/microsoft/vscode/pull/351531")).toBe(
+      true,
+    );
+    const titleButton = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Title",
+    );
+    titleButton?.click();
+
+    expect(writeText).toHaveBeenCalledWith(
+      "chat: Make automation tools available in editor windows",
+    );
+  });
+
   it("removes inserted buttons", () => {
     ensurePrCopyButtons(document, "https://github.com/a/b/pull/1");
     removePrCopyButtons(document);
