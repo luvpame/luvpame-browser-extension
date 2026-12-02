@@ -100,10 +100,10 @@ async function loadModel(
         swa_full: true,
         ...(device === "gpu" ? { cont_batching: true } : {}),
         n_gpu_layers: device === "gpu" ? 999 : 0,
-        n_threads: Math.max(
-          1,
-          Math.min(device === "gpu" ? 4 : 8, Math.floor((navigator.hardwareConcurrency || 2) / 2)),
-        ),
+        n_threads:
+          device === "gpu"
+            ? 1
+            : Math.max(1, Math.min(8, Math.floor((navigator.hardwareConcurrency || 2) / 2))),
         warmup: true,
         cache_idle_slots: false,
         ctx_shift: false,

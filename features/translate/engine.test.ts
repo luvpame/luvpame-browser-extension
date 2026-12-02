@@ -164,15 +164,18 @@ describe("translate", () => {
   });
 
   it.each([
-    [true, 4],
+    [true, 1],
     [false, 8],
-  ] as const)("caps threads for GPU availability %s", async (gpu, threads) => {
-    const { translate } = await import("./engine");
-    vi.stubGlobal("navigator", { hardwareConcurrency: 32, gpu: { requestAdapter: mocks.gpu } });
-    mocks.gpu.mockResolvedValue(gpu ? {} : null);
-    await translate("threads", "ja", "0.8b", options());
-    expect(mocks.load.mock.calls[0]?.[1].n_threads).toBe(threads);
-  });
+  ] as const)(
+    "uses one WebGPU thread and caps CPU threads (GPU available: %s)",
+    async (gpu, threads) => {
+      const { translate } = await import("./engine");
+      vi.stubGlobal("navigator", { hardwareConcurrency: 32, gpu: { requestAdapter: mocks.gpu } });
+      mocks.gpu.mockResolvedValue(gpu ? {} : null);
+      await translate("threads", "ja", "0.8b", options());
+      expect(mocks.load.mock.calls[0]?.[1].n_threads).toBe(threads);
+    },
+  );
 
   it("escapes user special tokens and requests easy Japanese with context and polite form", async () => {
     const { translate } = await import("./engine");
@@ -266,6 +269,7 @@ describe("translate", () => {
 
   it("releases failed GPU resources and falls back to CPU without changing model", async () => {
     const { translate } = await import("./engine");
+    vi.stubGlobal("navigator", { hardwareConcurrency: 32, gpu: { requestAdapter: mocks.gpu } });
     mocks.load.mockImplementationOnce(async () => {
       mocks.construct.mock.calls
         .at(-1)?.[1]
@@ -282,10 +286,11 @@ describe("translate", () => {
       mocks.load.mock.calls.map(([url, params]: [string, LoadModelParams]) => [
         url,
         params.n_gpu_layers,
+        params.n_threads,
       ]),
     ).toEqual([
-      [expect.stringContaining("plamo-3-translate-2b-"), 999],
-      [expect.stringContaining("plamo-3-translate-2b-"), 0],
+      [expect.stringContaining("plamo-3-translate-2b-"), 999, 1],
+      [expect.stringContaining("plamo-3-translate-2b-"), 0, 8],
     ]);
     expect(mocks.exit.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.load.mock.invocationCallOrder[1]!,

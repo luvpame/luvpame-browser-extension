@@ -26,10 +26,20 @@ const PAGE_EXCLUDED_WITH_HEADINGS = `${PAGE_EXCLUDED},${HEADINGS}`;
 const english = (text: string) => /[A-Za-z]{2,}/.test(text);
 const sourceText = (element: Element, excluded = PAGE_EXCLUDED) => {
   if (!element.querySelector(excluded)) return element.textContent?.trim() ?? "";
-  const copy = element.cloneNode(true);
-  if (!(copy instanceof Element)) return "";
-  copy.querySelectorAll(excluded).forEach((node) => node.remove());
-  return copy.textContent?.trim() ?? "";
+  const walker = element.ownerDocument.createTreeWalker(
+    element,
+    NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+    {
+      acceptNode: (node) => {
+        if (node.nodeType === Node.ELEMENT_NODE && (node as Element).matches(excluded))
+          return NodeFilter.FILTER_REJECT;
+        return node.nodeType === Node.TEXT_NODE ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      },
+    },
+  );
+  let text = "";
+  while (walker.nextNode()) text += walker.currentNode.textContent ?? "";
+  return text.trim();
 };
 
 export function splitTranslationText(text: string): string[] {
@@ -75,15 +85,18 @@ function articleParagraphs(doc: Document): Element[] {
 }
 
 function paragraphs(root: Element, blocks = BLOCKS): Element[] {
-  return [root, ...root.querySelectorAll(blocks)].filter(
-    (element) =>
-      element.matches(blocks) &&
-      !element.closest(PAGE_EXCLUDED) &&
-      !Array.from(element.querySelectorAll(blocks)).some(
-        (child) => !child.closest(PAGE_EXCLUDED),
-      ) &&
-      sourceText(element).length > 0,
+  const candidates = [root, ...root.querySelectorAll(blocks)].filter(
+    (element) => element.matches(blocks) && !element.closest(PAGE_EXCLUDED),
   );
+  const nonLeaf = new Set<Element>();
+  const ancestors: Element[] = [];
+  for (const element of candidates) {
+    while (ancestors.length && !ancestors.at(-1)!.contains(element)) ancestors.pop();
+    const parent = ancestors.at(-1);
+    if (parent) nonLeaf.add(parent);
+    ancestors.push(element);
+  }
+  return candidates.filter((element) => !nonLeaf.has(element) && sourceText(element).length > 0);
 }
 
 type Send = (message: unknown) => Promise<unknown>;
@@ -93,10 +106,12 @@ type Candidate = {
   element: Element;
   nodes?: Text[];
   text: string;
+  coversBlockText: boolean;
 };
 type Entry = {
   text: string;
   element: Element;
+  coversBlockText: boolean;
   state: "queued" | "running" | "done";
 } & (
   | ({ mode: "below" } & Output)
@@ -406,11 +421,7 @@ export function createTranslationController({
     !/[\r\n]/.test(entry.text) &&
     !/[.!?。！？]\s*$/.test(entry.text) &&
     !entry.element.closest(HEADINGS) &&
-    Array.from(entry.element.children).every((child) => child.hasAttribute(OWN)) &&
-    (entry.mode !== "replace" ||
-      Array.from(entry.element.childNodes).filter(
-        (node) => node instanceof win.Text && node.data.trim(),
-      ).length === 1);
+    entry.coversBlockText;
   const pump = async () => {
     if (runningGeneration === generation || !active) return;
     const epoch = generation;
@@ -590,18 +601,24 @@ export function createTranslationController({
       : articleParagraphs(doc);
     for (const element of blocks) {
       if (active.headings === "original" && element.closest(HEADINGS)) continue;
+      const wholeText = sourceText(element);
       if (active.mode === "below") {
         const text = sourceText(element, textExcluded());
-        if (english(text)) candidates.set(element, { element, text });
+        if (english(text))
+          candidates.set(element, { element, text, coversBlockText: text === wholeText });
       } else if (scope?.textUnit === "inline") {
-        for (const nodes of inlineTextUnits(element)) {
+        const units = inlineTextUnits(element);
+        for (const nodes of units) {
           const first = nodes[0];
-          if (first)
+          if (first) {
+            const text = nodes.map((node) => node.data).join("");
             candidates.set(first, {
               element,
               nodes,
-              text: nodes.map((node) => node.data).join(""),
+              text,
+              coversBlockText: units.length === 1 && text.trim() === wholeText,
             });
+          }
         }
       } else {
         const walker = doc.createTreeWalker(element, win.NodeFilter.SHOW_TEXT);
@@ -612,7 +629,11 @@ export function createTranslationController({
             node.parentElement &&
             !node.parentElement.closest(textExcluded())
           )
-            candidates.set(node, { element, text: node.data });
+            candidates.set(node, {
+              element,
+              text: node.data,
+              coversBlockText: node.data.trim() === wholeText,
+            });
         }
       }
     }
@@ -626,7 +647,10 @@ export function createTranslationController({
       ) {
         restore(entry);
         entries.delete(key);
-      } else if (entry.mode === "below") placeOutput(entry.element, entry.host);
+      } else {
+        entry.coversBlockText = candidate.coversBlockText;
+        if (entry.mode === "below") placeOutput(entry.element, entry.host);
+      }
     }
     for (const [key, candidate] of candidates) {
       if (entries.has(key)) continue;
@@ -636,6 +660,7 @@ export function createTranslationController({
           mode: active.mode,
           element,
           text: candidate.text,
+          coversBlockText: candidate.coversBlockText,
           ...createOutput(element),
           state: "queued",
         };
@@ -659,6 +684,7 @@ export function createTranslationController({
             hidden: candidate.nodes,
             originals: candidate.nodes.map((node) => node.data),
             text: candidate.text.trim(),
+            coversBlockText: candidate.coversBlockText,
             applied: undefined,
             error: undefined,
             state: "queued",
@@ -673,6 +699,7 @@ export function createTranslationController({
             hidden: [],
             originals: [],
             text: key.data.trim(),
+            coversBlockText: candidate.coversBlockText,
             applied: undefined,
             error: undefined,
             state: "queued",

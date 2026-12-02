@@ -10,8 +10,8 @@
   },
   "emscripten": {
     "version": "4.0.20",
-    "image": "emsdk:4.0.20",
-    "digest": "sha256:fdcf6454c2fa11b4f31057aacbd5d8d5dac89d1f23b7a6c71b712d0c93d59d00"
+    "image": "emscripten/emsdk:4.0.20-arm64",
+    "digest": "sha256:9bcd8da83ba146da138119daa6a8a5ced30d99610a3cc8755c183f5b929c4af5"
   },
   "dawn": {
     "tag": "v20260317.182325",
@@ -49,6 +49,10 @@
     {
       "file": "0014-webgpu-flash-attn-skip-masked-tiles.patch",
       "sha256": "97fca018692a18eecd1abd7a52c9b1d4e88a65224d684344762d9839f66a95f5"
+    },
+    {
+      "file": "0017-plamo-tokenizer-table-build.patch",
+      "sha256": "56c099321378f2a1ed3119da9d7ec318e946dedb64a65a86c57b7e98d756adf4"
     }
   ],
   "files": {
@@ -57,16 +61,16 @@
       "sha256": "1cdbb0231eeda4226d56756a6a98815a941b41445c7916dc9c154c0b737cacec"
     },
     "wllama.wasm": {
-      "bytes": 10261367,
-      "sha256": "5fc130d8aa5ae5ed1097c1b12a366f0c070e120209c47829544fc7ef80e63cdd"
+      "bytes": 10256085,
+      "sha256": "bc6cfcc37ba993be9ba31bd8cff10d2b707d83c7b3429e7a8582ef4e72e85b17"
     },
     "wllama-compat.js": {
       "bytes": 173601,
       "sha256": "a22d58485177758648b6a0748518a8c3e39e7ceffa057506e4b18a94a0cc7b26"
     },
     "wllama-compat.wasm": {
-      "bytes": 18782218,
-      "sha256": "7ac090f81c4bb243044c8b9ab11964377f896c1e47d57c0f87fb9827e892d22e"
+      "bytes": 18772424,
+      "sha256": "90f240ff86b24aa3716a202d8e6bef07f49fa337ff7c2a215eda15333b37cbad"
     }
   }
 }

@@ -77,6 +77,23 @@ describe("ページ翻訳", () => {
     expect(document.body.innerHTML).toBe(original);
   });
 
+  it("入れ子と除外を含む本文でも葉ブロックの走査結果を保つ", async () => {
+    document.body.innerHTML = `<main>
+      <div>Visible outer.<div hidden><p>Hidden nested.</p></div></div>
+      <div>Nested parent text.<div>Nested leaf text.</div></div>
+      <div><div></div>Blocked outer text.</div>
+      <div><span>Inline visible.</span><div class="not-prose"><p>Excluded nested.</p></div></div>
+    </main>`;
+    const send = vi.fn(async (_message: unknown) => success());
+    mount(send).toggle();
+    await tick();
+    expect(send.mock.calls.map(([message]) => message)).toEqual(
+      ["Visible outer.", "Nested leaf text.", "Inline visible."].map((text) =>
+        expect.objectContaining({ type: TRANSLATE, text }),
+      ),
+    );
+  });
+
   it("複数の記事と動的な本文追加を扱い、articleBodyが現れたら対象を切り替える", async () => {
     document.body.innerHTML =
       "<main><p>Outside the articles.</p><article><p>First article.</p></article><article><p>Second article.</p></article></main>";
@@ -1453,8 +1470,104 @@ it("keeps link fragments out of short-label batches in replacement mode", async 
   const send = vi.fn(async (_message: unknown) => success());
   mount(send).toggle("replace");
   await tick();
-  expect(send.mock.calls.some(([message]) => isTranslationBatchRequest(message))).toBe(false);
+  expect(send.mock.calls.map(([message]) => message)).toEqual(
+    ["Article heading", "Read", "this guide", "today"].map((text) =>
+      expect.objectContaining({ type: TRANSLATE, text }),
+    ),
+  );
   expect(document.querySelector("a")?.getAttribute("href")).toBe("/guide");
+});
+
+it("batches standalone link labels in replacement mode", async () => {
+  document.body.innerHTML =
+    '<article><h1>Article heading</h1><p><a href="/first"><span class="sr-only">Open </span>First label</a></p><p><a href="/second"><em>Second label</em></a></p></article>';
+  const send = vi.fn(async (message: unknown) => {
+    if (isTranslationBatchRequest(message))
+      return { ok: true, texts: ["最初のラベル", "次のラベル"], device: "gpu" };
+    return success("見出し");
+  });
+  mount(send).toggle("replace");
+  await tick();
+  expect(send.mock.calls.map(([message]) => message)).toEqual([
+    expect.objectContaining({ type: TRANSLATE, text: "Article heading" }),
+    expect.objectContaining({
+      type: TRANSLATE_BATCH,
+      texts: ["First label", "Second label"],
+    }),
+  ]);
+  const links = [...document.querySelectorAll("a")];
+  expect(links.map((link) => link.textContent)).toEqual(["最初のラベル", "次のラベル"]);
+  expect(links.map((link) => link.getAttribute("href"))).toEqual(["/first", "/second"]);
+});
+
+it("batches short labels wrapped in inline links in below mode", async () => {
+  document.body.innerHTML =
+    '<article><h1>Article heading</h1><p><a href="/first"><span class="sr-only">Open </span>First label</a></p><p><a href="/second"><em>Second label</em></a></p></article>';
+  const send = vi.fn(async (message: unknown) => {
+    if (isTranslationBatchRequest(message))
+      return { ok: true, texts: ["最初のラベル", "次のラベル"], device: "gpu" };
+    return success("見出し");
+  });
+  mount(send).toggle();
+  await tick();
+  expect(send.mock.calls.map(([message]) => message)).toEqual([
+    expect.objectContaining({ type: TRANSLATE, text: "Article heading" }),
+    expect.objectContaining({
+      type: TRANSLATE_BATCH,
+      texts: ["First label", "Second label"],
+    }),
+  ]);
+  expect(output()).toEqual(["見出し", "最初のラベル", "次のラベル"]);
+});
+
+it.each(["below", "replace"] as const)(
+  "keeps text beside an original heading out of short-label batches in %s mode",
+  async (mode) => {
+    document.body.innerHTML =
+      '<article><p>Intro sentence.</p><p><a href="/first">First label</a></p><div><span role="heading">Why this CLI</span> Loose text</div><p><a href="/second">Second label</a></p></article>';
+    const send = vi.fn(async (message: unknown) => {
+      if (isTranslationBatchRequest(message))
+        return { ok: true, texts: ["最初のラベル", "次のラベル"], device: "gpu" };
+      return success("見出し");
+    });
+    mount(send).toggle(mode, "ja", "original");
+    await tick();
+    expect(send.mock.calls.map(([message]) => message)).toEqual([
+      expect.objectContaining({ type: TRANSLATE, text: "Intro sentence." }),
+      expect.objectContaining({
+        type: TRANSLATE_BATCH,
+        texts: ["First label", "Second label"],
+      }),
+      expect.objectContaining({ type: TRANSLATE, text: "Loose text" }),
+    ]);
+  },
+);
+
+it("batches only complete inline units in scoped replacement mode", async () => {
+  document.body.innerHTML =
+    '<main><p>Intro sentence.</p><p><a href="/first">First label</a></p><p><a href="/second">Second label</a></p><p><span>Before</span><code>code</code><span>After</span></p></main>';
+  const send = vi.fn(async (message: unknown) => {
+    if (isTranslationBatchRequest(message))
+      return { ok: true, texts: message.texts.map(() => "日本語"), device: "gpu" };
+    return success();
+  });
+  const controller = createTranslationController({
+    send,
+    scope: { roots: "main", blocks: "p", textUnit: "inline" },
+  });
+  controllers.push(controller);
+  controller.setEnabled(true);
+  controller.toggle("replace");
+  await tick();
+  expect(send.mock.calls.map(([message]) => message)).toEqual([
+    expect.objectContaining({ type: TRANSLATE, text: "Intro sentence." }),
+    expect.objectContaining({
+      type: TRANSLATE_BATCH,
+      texts: ["First label", "Second label"],
+    }),
+    expect.objectContaining({ type: TRANSLATE, text: "Before" }),
+    expect.objectContaining({ type: TRANSLATE, text: "After" }),
+  ]);
 });
 
 it("commits only live batch members after one label disappears", async () => {
