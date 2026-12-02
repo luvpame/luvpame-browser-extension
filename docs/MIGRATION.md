@@ -1,6 +1,6 @@
 # 移行記録
 
-この記録と `docs/plan/` は統合当時の履歴です。TextareaVim、表挿入、HTMLプレビューは現在の拡張から削除しています。
+この記録と `docs/plan/` は統合当時の履歴です。TextareaVim、表挿入、HTMLプレビューに加え、Notion補助も現在の拡張から削除しています。
 
 採用したコミットは [機能比較表](plan/feature-comparison.md) を参照してください。Gitの履歴は統合せず、ファイルと必要な機能だけを移しました。
 
@@ -13,7 +13,7 @@
 | github-pr-copy                 | github-enhancer版へ一本化                                         |
 | repo-redirect-for-devin        | github-enhancer版へ一本化                                         |
 | devin-review-merge-guard       | entrypoints/devin.content.ts、lib/merge-guard.ts                  |
-| notion-enhancer                | entrypoints/notion.content.ts、lib/notion                         |
+| notion-enhancer                | 統合後に削除                                                      |
 | page-to-markdown               | lib/copy-service.ts、lib/offscreen-copy.ts、entrypoints/offscreen |
 | copy-url-as-markdown           | lib/markdown-link.ts、共通メニュー・ショートカット                |
 

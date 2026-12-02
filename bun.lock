@@ -8,7 +8,6 @@
         "@wllama/wllama": "3.13.0",
         "@wllama/wllama-compat": "3.13.0",
         "defuddle": "0.18.1",
-        "europa": "6.0.0",
         "react": "19.2.8",
         "react-dom": "19.2.8",
       },
@@ -320,8 +319,6 @@
     "escape-string-regexp": ["escape-string-regexp@5.0.0", "", {}, "sha512-/veY75JbMK4j1yjvuUxuVsiS/hr/4iHs9FTT6cgTexxdE0Ly/glccBAkloH/DofkjRbZU3bnoj38mOmhkZ0lHw=="],
 
     "estree-walker": ["estree-walker@3.0.3", "", { "dependencies": { "@types/estree": "^1.0.0" } }, "sha512-7RUKfXgSMMkzt6ZuXmqapOurLGPPfgj6l9uRZ7lRGolvk0y2yocc35LdcxKC5PQZdn2DMqioAQ2NoWcrTKmm6g=="],
-
-    "europa": ["europa@6.0.0", "", {}, "sha512-unEUV0g12Nv+SVpD+2fQ1XYKbg+0Coek12Gg6ikjbGi5VSa0iBOAM56I3lUYV+8m3ggJ+uY9ozi5oyzmXzZL4A=="],
 
     "exsolve": ["exsolve@1.1.1", "", {}, "sha512-9U/jZUgjnSGyntRr6y5Muu1MJcwFl6kPu7k8qLF0IMNfLqvw0NZ4nnVDq0RVoZ0RvCyumib4Ez3KYrVfilrw+g=="],
 

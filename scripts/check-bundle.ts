@@ -28,12 +28,17 @@ assert.deepEqual(
     "http://localhost/*",
   ].sort(),
 );
-assert.equal(manifest.content_scripts.length, 5);
+assert.equal(manifest.content_scripts.length, 4);
 assert(
   manifest.content_scripts.some(
     (script: { matches: string[]; js: string[] }) =>
       script.matches.includes("https://linear.app/*") &&
       script.js.includes("content-scripts/linear.js"),
+  ),
+);
+assert(
+  !manifest.content_scripts.some((script: { matches: string[]; js: string[] }) =>
+    script.matches.some((match) => match.includes("notion")),
   ),
 );
 assert.equal(manifest.side_panel, undefined);

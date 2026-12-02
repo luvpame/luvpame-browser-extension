@@ -1,6 +1,6 @@
 # Luvpame Browser Extension
 
-GitHub・Notionの編集補助、Markdownコピー、翻訳をまとめた自分用のChrome MV3拡張です。LinearのReview Guide翻訳とXの英語ポスト自動翻訳にも対応しています。
+GitHubの編集補助、Markdownコピー、翻訳をまとめた自分用のChrome MV3拡張です。LinearのReview Guide翻訳とXの英語ポスト自動翻訳にも対応しています。
 
 ## インストール
 
@@ -15,21 +15,19 @@ GitHub・Notionの編集補助、Markdownコピー、翻訳をまとめた自分
 
 拡張アイコンから「URLをMarkdownでコピー」「本文をMarkdownでコピー」「設定」を開けます。
 URLコピーのショートカットはmacOSで `Command+Shift+Y`、その他で `Ctrl+Shift+Y`。Chromeのショートカット設定から変更できます。
-本文コピーはNotionの対応ページでは専用の変換、それ以外ではDefuddleで本文を抽出します。タイトルなどのメタデータは付けません。
+本文コピーはDefuddleで本文を抽出します。タイトルなどのメタデータは付けません。
 URLコピーはHTTP/HTTPS、汎用本文コピーはHTTP/HTTPSとファイルURLが対象です。ファイルURLでは拡張の詳細画面からアクセスを許可してください。
 
-popupと設定画面のどちらでも12機能を個別にON/OFFできます。初期値はすべてONで、開いているタブにも反映されます。
+popupと設定画面のどちらでも9機能を個別にON/OFFできます。初期値はすべてONで、開いているタブにも反映されます。
 
-| 対象         | 機能                                                         |
-| ------------ | ------------------------------------------------------------ |
-| 共通         | URLコピー、本文コピー、PLaMo翻訳                             |
-| GitHub       | LGTM、PRコピー、Devin Reviewリンク                           |
-| Notion       | ページ内本文コピーボタン、タイトルホバー操作、見出しマーカー |
-| Devin Review | マージボタン非表示                                           |
-| Linear       | Review Guideの説明文を自動翻訳                               |
-| X            | 英語ポストを自動翻訳                                         |
+| 対象         | 機能                                       |
+| ------------ | ------------------------------------------ |
+| 共通         | URLコピー、本文コピー、PLaMo翻訳           |
+| GitHub       | LGTM、PRコピー、Devin/Linearレビューリンク |
+| Devin Review | マージボタン非表示                         |
+| Linear       | Review Guideの説明文を自動翻訳             |
+| X            | 英語ポストを自動翻訳                       |
 
-Notionのページ内ボタンをOFFにしても、共通メニューの本文コピーは利用できます。
 LGTMはApproveの選択と本文テンプレートの挿入までで、レビューを自動送信しません。既存のレビュー本文は置き換えます。
 Devin Reviewのマージボタン非表示はUI上の補助であり、マージの権限を制限するものではありません。
 
@@ -122,4 +120,4 @@ Vite+内蔵VitestをBunで直接実行する実験的方式は一部で動作確
 
 WASM本体を変更するときはDockerを起動し、`bun run build:wasm`、`bun run check` の順に実行します。前者は固定したソースとEmscriptenから通常版・互換版を再生成します。初回はビルド用イメージを取得します。生成物と `vendor/wllama/build.json` も変更と一緒に含めてください。変更内容と実機検証は [WASM最適化の記録](docs/research/translation-wasm-performance.md) を参照してください。
 
-移行元と切替・復旧の手順は [移行記録](docs/MIGRATION.md)、統合時点の仕様と判断の履歴は [計画](docs/plan/map.md) を参照してください。計画には現在削除済みのTextareaVim、表挿入、HTMLプレビューも含まれます。
+移行元と切替・復旧の手順は [移行記録](docs/MIGRATION.md)、統合時点の仕様と判断の履歴は [計画](docs/plan/map.md) を参照してください。計画には現在削除済みのTextareaVim、表挿入、HTMLプレビュー、Notion補助も含まれます。

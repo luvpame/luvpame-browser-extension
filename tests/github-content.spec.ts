@@ -37,7 +37,7 @@ describe("github content helpers", () => {
     expect(document.querySelector(".github-enhancer-pr-copy-actions")).toBeNull();
   });
 
-  it("shows the Review link only on PR pages and respects the setting", () => {
+  it("shows the review links only on PR pages and respects the setting", () => {
     document.body.innerHTML = "<main><h1><bdi>demo</bdi></h1></main>";
 
     applySettings(
@@ -52,9 +52,14 @@ describe("github content helpers", () => {
 
     const url = new URL("https://github.com/luvpame/demo/pull/123");
     applySettings({ prCopyEnabled: false, devinRedirectEnabled: true }, url);
-    expect(document.querySelector("#github-enhancer-devin-redirect a")?.getAttribute("href")).toBe(
+    expect(
+      [...document.querySelectorAll("#github-enhancer-devin-redirect a")].map((link) =>
+        link.getAttribute("href"),
+      ),
+    ).toEqual([
       "https://app.devin.ai/review/luvpame/demo/pull/123",
-    );
+      "https://linear.review/luvpame/demo/pull/123/review",
+    ]);
     applySettings({ prCopyEnabled: false, devinRedirectEnabled: false }, url);
     expect(document.getElementById("github-enhancer-devin-redirect")).toBeNull();
   });

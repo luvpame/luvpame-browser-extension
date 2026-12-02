@@ -9,8 +9,8 @@ beforeEach(() => {
   document.body.innerHTML = "";
   vi.restoreAllMocks();
 });
-it("normalizes all twelve feature values without accepting string booleans", () => {
-  expect(featureKeys).toHaveLength(12);
+it("normalizes all nine feature values without accepting string booleans", () => {
+  expect(featureKeys).toHaveLength(9);
   expect(Object.values(normalizeFeatures({})).every(Boolean)).toBe(true);
   expect(normalizeFeatures({ prCopyEnabled: false, lgtmEnabled: "false" })).toMatchObject({
     prCopyEnabled: false,

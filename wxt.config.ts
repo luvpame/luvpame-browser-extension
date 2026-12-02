@@ -6,7 +6,7 @@ export default defineConfig({
   modules: ["@wxt-dev/module-react"],
   manifest: {
     name: "Luvpame Browser Extension",
-    description: "GitHub・Notionの編集補助、Markdownコピーを一つに。",
+    description: "GitHubの編集補助、Markdownコピー、翻訳を一つに。",
     minimum_chrome_version: "137",
     content_security_policy: {
       extension_pages:
@@ -44,9 +44,6 @@ export default defineConfig({
         description: "現在のタブのURLをMarkdownでコピー",
       },
     },
-    web_accessible_resources: [
-      { resources: ["devin-redirect-icon.png"], matches: ["https://github.com/*"] },
-    ],
   },
   vite: () => ({
     build: { modulePreload: false, target: "es2020" },

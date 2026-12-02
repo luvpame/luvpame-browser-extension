@@ -7,8 +7,6 @@ import {
   type CopyResult,
   type OffscreenRequest,
   OFFSCREEN_REQUEST,
-  NOTION_REQUEST,
-  isNotionUrl,
   isRecord,
   errorText,
 } from "./copy-protocol";
@@ -30,16 +28,7 @@ export const copyTab = async (tabId: number, kind: CopyKind): Promise<CopyResult
     let mode: OffscreenRequest["mode"] = "text";
     let text: string;
     if (kind === "url") text = buildMarkdownLink(tab.title ?? "", url);
-    else if (isNotionUrl(url)) {
-      const result: unknown = await browser.tabs.sendMessage(tabId, { type: NOTION_REQUEST });
-      if (!isRecord(result) || result.success !== true || typeof result.markdown !== "string")
-        throw new Error(
-          isRecord(result) && typeof result.error === "string"
-            ? result.error
-            : "Notionの本文を取得できません。ページを再読み込みしてください。",
-        );
-      text = result.markdown;
-    } else {
+    else {
       const results = await browser.scripting.executeScript({
         target: { tabId },
         func: () => ({ html: document.documentElement.outerHTML, url: location.href }),
