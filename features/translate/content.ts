@@ -599,42 +599,51 @@ export function createTranslationController({
           paragraphs(root, scope.blocks),
         )
       : articleParagraphs(doc);
+    const excluded = textExcluded();
+    const permanentOnly = excluded === PAGE_EXCLUDED;
     for (const element of blocks) {
       if (active.headings === "original" && element.closest(HEADINGS)) continue;
-      const wholeText = sourceText(element);
       if (active.mode === "below") {
-        const text = sourceText(element, textExcluded());
+        const text = sourceText(element, excluded);
         if (english(text))
-          candidates.set(element, { element, text, coversBlockText: text === wholeText });
+          candidates.set(element, {
+            element,
+            text,
+            coversBlockText: permanentOnly || text === sourceText(element),
+          });
       } else if (scope?.textUnit === "inline") {
         const units = inlineTextUnits(element);
-        for (const nodes of units) {
+        const texts = units.map((nodes) => nodes.map((node) => node.data).join(""));
+        const wholeText = permanentOnly ? texts.join("").trim() : sourceText(element);
+        for (const [index, nodes] of units.entries()) {
           const first = nodes[0];
-          if (first) {
-            const text = nodes.map((node) => node.data).join("");
+          if (first)
             candidates.set(first, {
               element,
               nodes,
-              text,
-              coversBlockText: units.length === 1 && text.trim() === wholeText,
+              text: texts[index]!,
+              coversBlockText: units.length === 1 && texts[index]!.trim() === wholeText,
             });
-          }
         }
       } else {
+        const nodes: Text[] = [];
+        let wholeText = "";
         const walker = doc.createTreeWalker(element, win.NodeFilter.SHOW_TEXT);
         while (walker.nextNode()) {
           const node = walker.currentNode;
-          if (
-            node instanceof win.Text &&
-            node.parentElement &&
-            !node.parentElement.closest(textExcluded())
-          )
-            candidates.set(node, {
-              element,
-              text: node.data,
-              coversBlockText: node.data.trim() === wholeText,
-            });
+          const parent = node.parentElement;
+          if (node instanceof win.Text && parent && !parent.closest(PAGE_EXCLUDED)) {
+            wholeText += node.data;
+            if (permanentOnly || !parent.closest(excluded)) nodes.push(node);
+          }
         }
+        const completeText = wholeText.trim();
+        for (const node of nodes)
+          candidates.set(node, {
+            element,
+            text: node.data,
+            coversBlockText: node.data.trim() === completeText,
+          });
       }
     }
     for (const [key, entry] of entries) {

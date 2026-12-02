@@ -1480,7 +1480,7 @@ it("keeps link fragments out of short-label batches in replacement mode", async 
 
 it("batches standalone link labels in replacement mode", async () => {
   document.body.innerHTML =
-    '<article><h1>Article heading</h1><p><a href="/first"><span class="sr-only">Open </span>First label</a></p><p><a href="/second"><em>Second label</em></a></p></article>';
+    '<article><h1>Article heading</h1><p><span class="sr-only">Open </span><a href="/first">First label</a></p><p><a href="/second"><em>Second label</em></a></p></article>';
   const send = vi.fn(async (message: unknown) => {
     if (isTranslationBatchRequest(message))
       return { ok: true, texts: ["最初のラベル", "次のラベル"], device: "gpu" };
@@ -1502,7 +1502,7 @@ it("batches standalone link labels in replacement mode", async () => {
 
 it("batches short labels wrapped in inline links in below mode", async () => {
   document.body.innerHTML =
-    '<article><h1>Article heading</h1><p><a href="/first"><span class="sr-only">Open </span>First label</a></p><p><a href="/second"><em>Second label</em></a></p></article>';
+    '<article><h1>Article heading</h1><p><span class="sr-only">Open </span><a href="/first">First label</a></p><p><a href="/second"><em>Second label</em></a></p></article>';
   const send = vi.fn(async (message: unknown) => {
     if (isTranslationBatchRequest(message))
       return { ok: true, texts: ["最初のラベル", "次のラベル"], device: "gpu" };
