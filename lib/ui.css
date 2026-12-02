@@ -338,6 +338,108 @@ kbd {
 .popup .feature-toggles label span {
   overflow-wrap: anywhere;
 }
+
+.prepare-page {
+  min-height: 100vh;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  padding: 32px 20px;
+}
+.prepare-card {
+  width: min(640px, 100%);
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  padding: 28px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 180ms var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+.prepare-card h1 {
+  font-size: 26px;
+}
+.prepare-lead {
+  margin: 22px 0 0;
+  color: var(--muted);
+  line-height: 1.75;
+}
+.prepare-progress {
+  height: 8px;
+  margin: 24px 0 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--accent-soft);
+}
+.prepare-progress span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 180ms var(--ease-out);
+}
+.prepare-progress.indeterminate span {
+  width: 36%;
+  transform: translateX(-100%);
+  animation: prepare-progress-slide 1100ms linear infinite;
+  transition: none;
+}
+@keyframes prepare-progress-slide {
+  to {
+    transform: translateX(280%);
+  }
+}
+.prepare-status {
+  min-height: 24px;
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.prepare-status.success {
+  color: var(--success);
+}
+.prepare-status.error {
+  color: light-dark(#a33d55, #f0a3b4);
+}
+.prepare-ollama code {
+  padding: 2px 5px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  overflow-wrap: anywhere;
+}
+.prepare-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 26px;
+}
+.prepare-actions button {
+  min-height: 40px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .prepare-card {
+    transform: none;
+  }
+  .prepare-progress.indeterminate span {
+    animation: none;
+    transform: none;
+  }
+}
+
 @media (hover: hover) and (pointer: fine) {
   button {
     transition:

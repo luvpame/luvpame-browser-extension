@@ -129,3 +129,25 @@ it("keeps headings original by default and saves the heading policy for the next
     "translate",
   );
 });
+
+it("asks the background to toggle translation and reports an opened preparation page", async () => {
+  vi.spyOn(browser.runtime, "sendMessage").mockImplementation((async () => ({
+    ok: true,
+    preparation: true,
+  })) as never);
+  await act(async () => {
+    await import("../entrypoints/popup/main");
+  });
+  const button = [
+    ...container.querySelectorAll<HTMLButtonElement>(".translation-actions button"),
+  ].find((candidate) => candidate.textContent?.includes("日本語に翻訳"))!;
+  await act(async () => button.click());
+  expect(browser.runtime.sendMessage).toHaveBeenCalledWith({
+    type: "luvpame:toggle-page-translation",
+    tabId: 1,
+    target: "ja",
+  });
+  expect(container.querySelector('[role="status"]')?.textContent).toBe(
+    "翻訳モデルの準備ページを開きました。",
+  );
+});

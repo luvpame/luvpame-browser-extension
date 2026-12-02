@@ -1,8 +1,8 @@
 import { browser } from "wxt/browser";
-import { isRecord } from "../../lib/copy-protocol";
+import { errorText, isRecord } from "../../lib/copy-protocol";
 import { translationPrompt, TRANSLATION_STOP } from "./prompt";
 import { scheduleTranslation, translationCache, translationCacheKey } from "./scheduler";
-import type { TargetLanguage, TranslationOptions } from "./shared";
+import type { TargetLanguage, TranslationOptions, TranslationPreparationState } from "./shared";
 
 const OLLAMA_URL = "http://localhost:11434";
 const connectionHelp = () =>
@@ -53,6 +53,20 @@ async function verifyLocalModel(model: string, signal: AbortSignal): Promise<voi
     throw new Error(
       "端末内のPLaMo Translate GGUFモデルを指定してください。クラウドモデルには文章を送信しません。",
     );
+}
+
+export async function ollamaTranslationReadiness(
+  model: string,
+): Promise<TranslationPreparationState> {
+  try {
+    await verifyLocalModel(model, new AbortController().signal);
+    return { state: "ready" };
+  } catch (error) {
+    const message = errorText(error);
+    return message.includes("モデルが見つかりません")
+      ? { state: "missing", reason: message }
+      : { state: "error", error: message };
+  }
 }
 
 export async function readOllamaTranslation(

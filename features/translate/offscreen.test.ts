@@ -3,6 +3,8 @@ import type { TranslationOptions } from "./shared";
 import {
   OFFSCREEN_PREPARE_TRANSLATION,
   OFFSCREEN_PREWARM_TRANSLATION,
+  OFFSCREEN_TRANSLATION_READINESS,
+  PREPARE_TRANSLATION_PROGRESS,
   OFFSCREEN_TRANSLATE,
   OFFSCREEN_TRANSLATE_BATCH,
   OFFSCREEN_CANCEL,
@@ -16,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   translate: vi.fn(),
   prepare: vi.fn(),
   prewarm: vi.fn(),
+  browserReadiness: vi.fn(),
+  ollamaReadiness: vi.fn(),
   batch: vi.fn(),
 }));
 vi.mock("wxt/browser", () => ({
@@ -31,6 +35,12 @@ vi.mock("./engine", () => ({
   translate: mocks.translate,
   prepareTranslation: mocks.prepare,
   prewarmTranslation: mocks.prewarm,
+  browserTranslationReadiness: mocks.browserReadiness,
+}));
+vi.mock("./ollama", () => ({
+  translateWithOllama: vi.fn(),
+  readOllamaTranslation: vi.fn(),
+  ollamaTranslationReadiness: mocks.ollamaReadiness,
 }));
 vi.mock("./batch", () => ({ translateBatch: mocks.batch }));
 vi.mock("../../lib/offscreen-copy", () => ({ convertHtml: vi.fn(), writeClipboard: vi.fn() }));
@@ -178,6 +188,64 @@ it("prepares a browser model independently and reports model load failures", asy
     error: "load failed",
   });
   expect(mocks.sendMessage).not.toHaveBeenCalled();
+});
+
+it("reports browser and Ollama readiness through the provider boundary", async () => {
+  mocks.browserReadiness.mockResolvedValue({ state: "missing", reason: "not downloaded" });
+  mocks.ollamaReadiness.mockResolvedValue({ state: "ready" });
+  const listener = await listen();
+  expect(
+    await new Promise((resolve) =>
+      listener(
+        { type: OFFSCREEN_TRANSLATION_READINESS, provider: request.provider },
+        sender,
+        resolve,
+      ),
+    ),
+  ).toEqual({ ok: true, readiness: { state: "missing", reason: "not downloaded" } });
+  expect(mocks.browserReadiness).toHaveBeenCalledWith("0.8b");
+  expect(
+    await new Promise((resolve) =>
+      listener(
+        {
+          type: OFFSCREEN_TRANSLATION_READINESS,
+          provider: { kind: "ollama", model: "plamo-local:test" },
+        },
+        sender,
+        resolve,
+      ),
+    ),
+  ).toEqual({ ok: true, readiness: { state: "ready" } });
+  expect(mocks.ollamaReadiness).toHaveBeenCalledWith("plamo-local:test");
+});
+
+it("broadcasts progress for explicit preparation and prewarm", async () => {
+  mocks.prepare.mockImplementation(async (_model, options: TranslationOptions) => {
+    options.onProgress?.("翻訳モデルをダウンロードしています… 42%");
+    return { device: "gpu" };
+  });
+  mocks.prewarm.mockImplementation(async (_model, options: TranslationOptions) => {
+    options.onProgress?.("prewarm progress");
+    return { device: "gpu" };
+  });
+  const listener = await listen();
+  await new Promise((resolve) =>
+    listener({ type: OFFSCREEN_PREPARE_TRANSLATION, provider: request.provider }, sender, resolve),
+  );
+  expect(mocks.sendMessage).toHaveBeenCalledWith({
+    type: PREPARE_TRANSLATION_PROGRESS,
+    model: "0.8b",
+    message: "翻訳モデルをダウンロードしています… 42%",
+  });
+  mocks.sendMessage.mockClear();
+  await new Promise((resolve) =>
+    listener({ type: OFFSCREEN_PREWARM_TRANSLATION, provider: request.provider }, sender, resolve),
+  );
+  expect(mocks.sendMessage).toHaveBeenCalledWith({
+    type: PREPARE_TRANSLATION_PROGRESS,
+    model: "0.8b",
+    message: "prewarm progress",
+  });
 });
 
 it("rejects invalid or Ollama prepare providers and ignores untrusted senders", async () => {

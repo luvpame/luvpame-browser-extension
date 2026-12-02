@@ -9,8 +9,8 @@ import {
   type HeadingPolicy,
   type TargetLanguage,
   type TranslationMode,
+  TOGGLE_PAGE_TRANSLATION,
 } from "../../features/translate/shared";
-import { sendPageTranslationMessage } from "../../features/translate/page-bridge";
 import {
   readHeadingPolicy,
   readTranslationMode,
@@ -69,14 +69,22 @@ function Popup() {
     if (tabId === undefined || busy || mode === undefined) return;
     setBusy(true);
     try {
-      const result: unknown = await sendPageTranslationMessage(tabId, target);
+      const result: unknown = await browser.runtime.sendMessage({
+        type: TOGGLE_PAGE_TRANSLATION,
+        tabId,
+        target,
+      });
       if (!isRecord(result) || result.ok !== true)
         throw new Error(
           isRecord(result) && typeof result.error === "string"
             ? result.error
             : "翻訳を開始できません。ページを再読み込みしてください。",
         );
-      setStatus("翻訳表示を切り替えました。");
+      setStatus(
+        result.preparation === true
+          ? "翻訳モデルの準備ページを開きました。"
+          : "翻訳表示を切り替えました。",
+      );
     } catch (error) {
       setStatus(errorText(error));
     } finally {

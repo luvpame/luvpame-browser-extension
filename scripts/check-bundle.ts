@@ -61,6 +61,7 @@ assert(manifest.content_security_policy.extension_pages.includes("'wasm-unsafe-e
 for (const file of [
   "offscreen.html",
   "options.html",
+  "prepare.html",
   "popup.html",
   "vendor/wllama.wasm",
   "vendor/wllama-worker.js",

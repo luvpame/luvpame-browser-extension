@@ -6,11 +6,18 @@ import { readTranslationSettings } from "./settings";
 import { sendPageTranslationMessage } from "./page-bridge";
 import {
   PREPARE_TRANSLATION,
+  CHECK_TRANSLATION_READINESS,
+  TOGGLE_PAGE_TRANSLATION,
   OFFSCREEN_PREPARE_TRANSLATION,
   OFFSCREEN_PREWARM_TRANSLATION,
+  OFFSCREEN_TRANSLATION_READINESS,
   isPrepareTranslationResult,
   isTranslationModel,
+  isTranslationReadinessResult,
+  isTogglePageTranslationRequest,
   type PrepareTranslationResult,
+  type TranslationPreparationState,
+  type TranslationProvider,
   TRANSLATE,
   TRANSLATE_BATCH,
   CANCEL_TRANSLATION,
@@ -81,6 +88,52 @@ export const registerTranslationBackground = (): void => {
       })
       .catch(console.error);
   };
+  let preparationTabId: number | undefined;
+  let openingPreparation: Promise<void> | undefined;
+  const openTranslationPreparation = async (
+    fromTabId: number,
+    target: TargetLanguage,
+    { activate = true, resume }: { activate?: boolean; resume?: "page" | "reload" } = {},
+  ) => {
+    const open = async () => {
+      const url = new URL(browser.runtime.getURL("/prepare.html"));
+      url.searchParams.set("from", String(fromTabId));
+      url.searchParams.set("target", target);
+      if (resume) url.searchParams.set("resume", resume);
+      if (preparationTabId !== undefined) {
+        try {
+          if (activate)
+            await browser.tabs.update(preparationTabId, { active: true, url: url.href });
+          return;
+        } catch {
+          preparationTabId = undefined;
+        }
+      }
+      const tab = await browser.tabs.create({ active: activate, url: url.href });
+      preparationTabId = tab.id;
+    };
+    const previous = openingPreparation ?? Promise.resolve();
+    const current = previous.catch(() => {}).then(open);
+    openingPreparation = current;
+    try {
+      await current;
+    } finally {
+      if (openingPreparation === current) openingPreparation = undefined;
+    }
+  };
+  const readProviderReadiness = async (
+    provider: TranslationProvider,
+  ): Promise<TranslationPreparationState> => {
+    await ensureOffscreen();
+    const result: unknown = await browser.runtime.sendMessage({
+      type: OFFSCREEN_TRANSLATION_READINESS,
+      provider,
+    });
+    if (!isTranslationReadinessResult(result))
+      throw new Error("翻訳モデルの状態を確認できませんでした。");
+    if (!result.ok) throw new Error(result.error);
+    return result.readiness;
+  };
   const sessions = new Map<
     string,
     {
@@ -94,8 +147,32 @@ export const registerTranslationBackground = (): void => {
     }
   >();
   const routeKey = (sessionId: string, requestId: string) => JSON.stringify([sessionId, requestId]);
+  const sessionAdmissions = new Map<string, Promise<void>>();
   browser.runtime.onMessage.addListener((message: unknown, sender, respond) => {
     if (sender.id !== browser.runtime.id || !isRecord(message)) return;
+    if (message.type === CHECK_TRANSLATION_READINESS) {
+      if (!sender.url?.startsWith(browser.runtime.getURL("/"))) return;
+      void (async () => {
+        try {
+          const provider = await readTranslationSettings();
+          respond({ ok: true, readiness: await readProviderReadiness(provider) });
+        } catch (error) {
+          respond({ ok: false, error: errorText(error) });
+        }
+      })();
+      return true;
+    }
+    if (message.type === TOGGLE_PAGE_TRANSLATION) {
+      if (
+        !sender.url?.startsWith(browser.runtime.getURL("/")) ||
+        !isTogglePageTranslationRequest(message)
+      )
+        return;
+      void toggle(message.tabId, message.target).then(respond, (error) =>
+        respond({ ok: false, error: errorText(error) }),
+      );
+      return true;
+    }
     if (message.type === PREPARE_TRANSLATION) {
       if (!sender.url?.startsWith(browser.runtime.getURL("/"))) return;
       if (!isTranslationModel(message.model)) {
@@ -216,6 +293,28 @@ export const registerTranslationBackground = (): void => {
           throw new Error(access.site.error);
         if (!features[access.setting]) throw new Error(access.off);
         const provider = await readTranslationSettings();
+        let admission = sessionAdmissions.get(sessionId);
+        if (!admission) {
+          admission = (async () => {
+            const readiness = await readProviderReadiness(provider);
+            if (readiness.state !== "ready") {
+              await openTranslationPreparation(route.tabId, message.target, {
+                activate: message.priority === "selection",
+                resume: message.feature ? "reload" : undefined,
+              });
+              throw new Error(
+                "翻訳モデルの準備ページを開きました。準備後にもう一度翻訳してください。",
+              );
+            }
+          })();
+          sessionAdmissions.set(sessionId, admission);
+        }
+        try {
+          await admission;
+        } catch (error) {
+          if (sessionAdmissions.get(sessionId) === admission) sessionAdmissions.delete(sessionId);
+          throw error;
+        }
         await ensureOffscreen();
         if (route.cancelled) throw new Error("翻訳を停止しました。");
         const requestId = message.requestId;
@@ -245,30 +344,43 @@ export const registerTranslationBackground = (): void => {
         return { ok: false, error: errorText(error) };
       } finally {
         if (sessions.get(key) === route) sessions.delete(key);
+        if (![...sessions.values()].some((active) => active.sessionId === sessionId))
+          sessionAdmissions.delete(sessionId);
       }
     })().then(respond);
     return true;
   });
 
   const toggle = async (tabId: number, target: TargetLanguage = "ja") => {
-    try {
-      if (!(await readFeatures()).translationEnabled) throw new Error("翻訳機能はOFFです。");
-      const result: unknown = await sendPageTranslationMessage(tabId, target);
-      if (isRecord(result) && result.ok === false) throw new Error(String(result.error));
-    } catch (error) {
-      await browser.notifications.create({
-        type: "basic",
-        iconUrl: browser.runtime.getURL("/icon/128.png"),
-        title: "翻訳を開始できません",
-        message: `${errorText(error)} ページを再読み込みしてお試しください。`,
-      });
+    if (!(await readFeatures()).translationEnabled) throw new Error("翻訳機能はOFFです。");
+    const provider = await readTranslationSettings();
+    const readiness = await readProviderReadiness(provider);
+    if (readiness.state !== "ready") {
+      await openTranslationPreparation(tabId, target, { resume: "page" });
+      return { ok: true, preparation: true };
     }
+    const result: unknown = await sendPageTranslationMessage(tabId, target);
+    if (!isRecord(result) || result.ok !== true)
+      throw new Error(
+        isRecord(result) && typeof result.error === "string"
+          ? result.error
+          : "翻訳機能から応答を受け取れませんでした。",
+      );
+    return result;
+  };
+  const notifyToggleError = async (error: unknown) => {
+    await browser.notifications.create({
+      type: "basic",
+      iconUrl: browser.runtime.getURL("/icon/128.png"),
+      title: "翻訳を開始できません",
+      message: `${errorText(error)} ページを再読み込みしてお試しください。`,
+    });
   };
   browser.commands.onCommand.addListener((command, tab) => {
     if (command !== "toggle-page-translation" && command !== "toggle-easy-page-translation") return;
     const target = command === "toggle-easy-page-translation" ? "ja-easy" : "ja";
     if (tab?.id !== undefined) {
-      void toggle(tab.id, target);
+      void toggle(tab.id, target).catch(notifyToggleError);
       return;
     }
     void browser.tabs
@@ -276,7 +388,7 @@ export const registerTranslationBackground = (): void => {
       .then(([activeTab]) => {
         if (activeTab?.id !== undefined) return toggle(activeTab.id, target);
       })
-      .catch(console.error);
+      .catch(notifyToggleError);
   });
   const menus = [
     {
@@ -344,10 +456,12 @@ export const registerTranslationBackground = (): void => {
   prewarm();
   browser.contextMenus.onClicked.addListener((info, tab) => {
     if (tab?.id === undefined) return;
-    if (info.menuItemId === PAGE_TRANSLATION) void toggle(tab.id);
-    if (info.menuItemId === "luvpame:easy-page-translation") void toggle(tab.id, "ja-easy");
+    if (info.menuItemId === PAGE_TRANSLATION) void toggle(tab.id).catch(notifyToggleError);
+    if (info.menuItemId === "luvpame:easy-page-translation")
+      void toggle(tab.id, "ja-easy").catch(notifyToggleError);
   });
   browser.tabs.onRemoved.addListener((tabId) => {
+    if (preparationTabId === tabId) preparationTabId = undefined;
     for (const route of sessions.values()) {
       if (route.tabId !== tabId) continue;
       route.cancelled = true;

@@ -13,7 +13,13 @@ const api = vi.hoisted(() => {
       sendMessage: vi.fn(),
     },
     storage: { local: { get: vi.fn() }, onChanged: { addListener: vi.fn() } },
-    tabs: { sendMessage: vi.fn(), query: vi.fn(), onRemoved: { addListener: vi.fn() } },
+    tabs: {
+      sendMessage: vi.fn(),
+      query: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      onRemoved: { addListener: vi.fn() },
+    },
     scripting: { executeScript: vi.fn() },
     notifications: { create: vi.fn() },
     commands: { onCommand: { addListener: vi.fn() } },
@@ -33,6 +39,8 @@ import { ensureOffscreen } from "../../lib/offscreen";
 import {
   PREPARE_TRANSLATION,
   OFFSCREEN_PREPARE_TRANSLATION,
+  OFFSCREEN_TRANSLATION_READINESS,
+  TOGGLE_PAGE_TRANSLATION,
   TRANSLATE,
   TRANSLATE_BATCH,
   OFFSCREEN_TRANSLATE_BATCH,
@@ -67,9 +75,11 @@ beforeEach(() => {
   api.runtime.lastError = undefined;
   api.storage.local.get.mockResolvedValue({});
   api.scripting.executeScript.mockResolvedValue([]);
-  api.tabs.sendMessage.mockImplementation(async (_tabId, message) =>
-    message.type === TRANSLATION_READY ? { ok: true } : undefined,
-  );
+  api.tabs.sendMessage.mockImplementation(async (_tabId, message) => {
+    if (message.type === TRANSLATION_READY) return { ok: true };
+    if (message.type === PAGE_TRANSLATION) return { ok: true, active: true };
+    return undefined;
+  });
   api.notifications.create.mockResolvedValue("notification");
   api.contextMenus.removeAll.mockImplementation((callback: () => void) => {
     menus.clear();
@@ -103,12 +113,18 @@ beforeEach(() => {
       });
     },
   );
-  api.runtime.sendMessage.mockImplementation(async (message) => ({
-    requestId: message.requestId,
-    ok: true,
-    text: "こんにちは",
-    device: "cpu",
-  }));
+  api.tabs.create.mockResolvedValue({ id: 99 });
+  api.tabs.update.mockResolvedValue({ id: 99 });
+  api.runtime.sendMessage.mockImplementation(async (message) => {
+    if (message.type === OFFSCREEN_TRANSLATION_READINESS)
+      return { ok: true, readiness: { state: "ready" } };
+    return {
+      requestId: message.requestId,
+      ok: true,
+      text: "こんにちは",
+      device: "cpu",
+    };
+  });
 });
 
 afterEach(async () => {
@@ -445,6 +461,139 @@ it.each([
   );
   expect(api.scripting.executeScript).not.toHaveBeenCalled();
 });
+it("opens the preparation page instead of starting translation when the model is missing", async () => {
+  api.tabs.query.mockResolvedValue([{ id: 7 }]);
+  api.runtime.sendMessage.mockImplementation(async (message) => {
+    if (message.type === OFFSCREEN_TRANSLATION_READINESS)
+      return { ok: true, readiness: { state: "missing", reason: "not downloaded" } };
+    return { requestId: message.requestId, ok: true, text: "こんにちは", device: "cpu" };
+  });
+  registerTranslationBackground();
+  api.commands.onCommand.addListener.mock.calls[0]?.[0]("toggle-page-translation");
+  await vi.waitFor(() => expect(api.tabs.create).toHaveBeenCalledOnce());
+  const [{ url }] = api.tabs.create.mock.calls[0]!;
+  expect(url).toContain("prepare.html");
+  expect(url).toContain("from=7");
+  expect(url).toContain("target=ja");
+  expect(url).toContain("resume=page");
+  expect(api.tabs.create).toHaveBeenCalledWith(expect.objectContaining({ active: true }));
+  expect(api.tabs.sendMessage).not.toHaveBeenCalledWith(
+    7,
+    expect.objectContaining({ type: PAGE_TRANSLATION }),
+    expect.anything(),
+  );
+  expect(api.notifications.create).not.toHaveBeenCalled();
+});
+
+it("accepts popup toggle requests through the same preparation gate", async () => {
+  registerTranslationBackground();
+  const listener = api.runtime.onMessage.addListener.mock.calls[0]?.[0];
+  const result = await new Promise((resolve) =>
+    listener(
+      { type: TOGGLE_PAGE_TRANSLATION, tabId: 7, target: "ja-easy" },
+      { id: "test-extension", url: api.runtime.getURL("/popup.html") },
+      resolve,
+    ),
+  );
+  expect(result).toEqual({ ok: true, active: true });
+  expect(api.tabs.sendMessage).toHaveBeenLastCalledWith(
+    7,
+    { type: PAGE_TRANSLATION, target: "ja-easy" },
+    { frameId: 0 },
+  );
+});
+
+it("reports a missing content response instead of treating toggle as successful", async () => {
+  api.tabs.sendMessage.mockImplementation(async (_tabId, message) =>
+    message.type === TRANSLATION_READY ? { ok: true } : undefined,
+  );
+  registerTranslationBackground();
+  const listener = api.runtime.onMessage.addListener.mock.calls[0]?.[0];
+  const result = await new Promise((resolve) =>
+    listener(
+      { type: TOGGLE_PAGE_TRANSLATION, tabId: 7, target: "ja" },
+      { id: "test-extension", url: api.runtime.getURL("/popup.html") },
+      resolve,
+    ),
+  );
+  expect(result).toMatchObject({ ok: false });
+});
+
+it("opens the preparation page for selection translation while the model is missing", async () => {
+  api.runtime.sendMessage.mockImplementation(async (message) => {
+    if (message.type === OFFSCREEN_TRANSLATION_READINESS)
+      return { ok: true, readiness: { state: "preparing", message: "downloading" } };
+    return { requestId: message.requestId, ok: true, text: "こんにちは", device: "cpu" };
+  });
+  registerTranslationBackground();
+  const listener = api.runtime.onMessage.addListener.mock.calls[0]?.[0];
+  const result = await new Promise((resolve) =>
+    listener({ ...request, priority: "selection" }, sender, resolve),
+  );
+  expect(result).toMatchObject({ ok: false });
+  expect((result as { error: string }).error).toContain("準備ページ");
+  expect(api.tabs.create).toHaveBeenCalledWith(expect.objectContaining({ active: true }));
+  expect(api.runtime.sendMessage).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: OFFSCREEN_TRANSLATE }),
+  );
+});
+
+it("opens an inactive reloadable preparation page for automatic translation", async () => {
+  api.runtime.sendMessage.mockImplementation(async (message) => {
+    if (message.type === OFFSCREEN_TRANSLATION_READINESS)
+      return { ok: true, readiness: { state: "missing", reason: "not downloaded" } };
+    return { requestId: message.requestId, ok: true, text: "こんにちは", device: "cpu" };
+  });
+  registerTranslationBackground();
+  const listener = api.runtime.onMessage.addListener.mock.calls[0]?.[0];
+  const result = await new Promise((resolve) =>
+    listener(
+      { ...request, feature: "x-auto-translation" },
+      { ...sender, url: "https://x.com/home" },
+      resolve,
+    ),
+  );
+  expect(result).toMatchObject({ ok: false });
+  const [created] = api.tabs.create.mock.calls[0]!;
+  expect(created.active).toBe(false);
+  expect(created.url).toContain("resume=reload");
+});
+
+it("serializes preparation tab opening and lets an explicit request activate it", async () => {
+  api.runtime.sendMessage.mockImplementation(async (message) => {
+    if (message.type === OFFSCREEN_TRANSLATION_READINESS)
+      return { ok: true, readiness: { state: "missing", reason: "not downloaded" } };
+    return { requestId: message.requestId, ok: true, text: "こんにちは", device: "cpu" };
+  });
+  let finishCreate: ((tab: { id: number }) => void) | undefined;
+  api.tabs.create.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finishCreate = resolve;
+      }),
+  );
+  registerTranslationBackground();
+  const listener = api.runtime.onMessage.addListener.mock.calls[0]?.[0];
+  listener(
+    { ...request, feature: "x-auto-translation" },
+    { ...sender, url: "https://x.com/home" },
+    vi.fn(),
+  );
+  listener(
+    { ...request, requestId: "request-2", priority: "selection" },
+    { ...sender, tab: { id: 8 } },
+    vi.fn(),
+  );
+  await vi.waitFor(() => expect(api.tabs.create).toHaveBeenCalledOnce());
+  expect(api.tabs.create).toHaveBeenCalledWith(expect.objectContaining({ active: false }));
+  finishCreate?.({ id: 99 });
+  await vi.waitFor(() => expect(api.tabs.update).toHaveBeenCalledOnce());
+  const [tabId, update] = api.tabs.update.mock.calls[0]!;
+  expect(tabId).toBe(99);
+  expect(update.active).toBe(true);
+  expect(update.url).toContain("from=8");
+});
+
 it("uses the command tab for easy translation", async () => {
   registerTranslationBackground();
   api.commands.onCommand.addListener.mock.calls[0]?.[0]("toggle-easy-page-translation", { id: 8 });
@@ -516,11 +665,13 @@ it("routes concurrent chunks by request and tab, and ignores late progress after
   const listener = api.runtime.onMessage.addListener.mock.calls[0]?.[0];
   const pending = new Map<string, (value: unknown) => void>();
   api.runtime.sendMessage.mockImplementation((message) =>
-    message.type !== OFFSCREEN_TRANSLATE
-      ? Promise.resolve({ ok: true })
-      : new Promise((resolve) => {
-          pending.set(`${message.sessionId}:${message.requestId}`, resolve);
-        }),
+    message.type === OFFSCREEN_TRANSLATION_READINESS
+      ? Promise.resolve({ ok: true, readiness: { state: "ready" } })
+      : message.type !== OFFSCREEN_TRANSLATE
+        ? Promise.resolve({ ok: true })
+        : new Promise((resolve) => {
+            pending.set(`${message.sessionId}:${message.requestId}`, resolve);
+          }),
   );
   const first = vi.fn();
   const second = vi.fn();
@@ -529,6 +680,11 @@ it("routes concurrent chunks by request and tab, and ignores late progress after
   listener({ ...request, requestId: "request-2" }, sender, second);
   listener(request, { ...sender, tab: { id: 8 } }, anotherTab);
   await vi.waitFor(() => expect(pending.size).toBe(3));
+  expect(
+    api.runtime.sendMessage.mock.calls.filter(
+      ([message]) => message.type === OFFSCREEN_TRANSLATION_READINESS,
+    ),
+  ).toHaveLength(2);
   const emit = (sessionId: string, requestId: string, text: string) =>
     listener(
       {
@@ -622,12 +778,16 @@ it("validates bounded page batches, distances and append offsets at the boundary
 it.each([{ texts: ["一", "二"] }, { texts: ["一"] }, { texts: ["一", ""] }])(
   "validates the number and content of batch results: $texts",
   async ({ texts }) => {
-    api.runtime.sendMessage.mockImplementation(async (message) => ({
-      requestId: message.requestId,
-      ok: true,
-      texts,
-      device: "gpu",
-    }));
+    api.runtime.sendMessage.mockImplementation(async (message) =>
+      message.type === OFFSCREEN_TRANSLATION_READINESS
+        ? { ok: true, readiness: { state: "ready" } }
+        : {
+            requestId: message.requestId,
+            ok: true,
+            texts,
+            device: "gpu",
+          },
+    );
     registerTranslationBackground();
     const listener = api.runtime.onMessage.addListener.mock.calls[0]?.[0];
     const result = await new Promise((resolve) =>
@@ -675,7 +835,7 @@ it("keeps reprioritization while offscreen initialization is pending and isolate
   expect(api.runtime.sendMessage).not.toHaveBeenCalled();
   ready();
   await vi.waitFor(() => expect(respond).toHaveBeenCalled());
-  expect(api.runtime.sendMessage).toHaveBeenCalledExactlyOnceWith(
+  expect(api.runtime.sendMessage).toHaveBeenCalledWith(
     expect.objectContaining({ viewportDistance: 10 }),
   );
 });
@@ -685,6 +845,8 @@ it("cancels and reprioritizes only the matching tab, session and request", async
   const listener = api.runtime.onMessage.addListener.mock.calls[0]?.[0];
   const pending = new Map<string, (value: unknown) => void>();
   api.runtime.sendMessage.mockImplementation((message) => {
+    if (message.type === OFFSCREEN_TRANSLATION_READINESS)
+      return Promise.resolve({ ok: true, readiness: { state: "ready" } });
     if (message.type !== OFFSCREEN_TRANSLATE) return Promise.resolve({ ok: true });
     return new Promise((resolve) =>
       pending.set(`${message.sessionId}:${message.requestId}`, resolve),

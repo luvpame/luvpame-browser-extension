@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   construct: vi.fn<(paths: unknown, config?: WllamaConfig) => void>(),
 }));
 vi.mock("@wllama/wllama", () => ({
+  ModelValidationStatus: { VALID: "valid", INVALID: "invalid", DELETED: "deleted" },
   ModelManager: class {
     getModels = mocks.cachedModels;
   },
@@ -74,6 +75,55 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("browserTranslationReadiness", () => {
+  it("reports a missing model before download", async () => {
+    const { browserTranslationReadiness } = await import("./engine");
+    expect(await browserTranslationReadiness("0.8b")).toEqual({
+      state: "missing",
+      reason: "選択した翻訳モデルがこの端末にダウンロードされていません。",
+    });
+  });
+
+  it("reports a valid cached model as ready", async () => {
+    const { Model: CachedModel } =
+      await vi.importActual<typeof import("@wllama/wllama")>("@wllama/wllama");
+    const { ModelManager } = await import("@wllama/wllama");
+    const cached = new CachedModel(
+      new ModelManager(),
+      "https://huggingface.co/pfnet/plamo-3-translate-0.8b-GGUF/resolve/main/plamo-3-translate-0.8b-Q4_K_M.gguf",
+    );
+    cached.size = 100;
+    cached.files = [
+      {
+        name: "cached.gguf",
+        size: 100,
+        metadata: { etag: "etag", originalSize: 100, originalURL: cached.url },
+      },
+    ];
+    mocks.cachedModels.mockResolvedValue([cached]);
+    const { browserTranslationReadiness } = await import("./engine");
+    expect(await browserTranslationReadiness("0.8b")).toEqual({ state: "ready" });
+  });
+
+  it("reports an active model load as preparing with its progress", async () => {
+    const finish = deferred();
+    mocks.load.mockImplementationOnce(async (_url, params) => {
+      params?.progressCallback?.({ loaded: 25, total: 100 });
+      await finish.promise;
+    });
+    const { browserTranslationReadiness, prepareTranslation } = await import("./engine");
+    const preparing = prepareTranslation("0.8b", options());
+    await vi.waitFor(() => expect(mocks.load).toHaveBeenCalledOnce());
+    expect(await browserTranslationReadiness("0.8b")).toEqual({
+      state: "preparing",
+      message: "翻訳モデルをダウンロードしています… 25%",
+    });
+    finish.resolve();
+    await preparing;
+    expect(await browserTranslationReadiness("0.8b")).toEqual({ state: "ready" });
+  });
+});
 
 describe("translate", () => {
   it("prewarms only saved models and reuses them without downloading or generating text", async () => {

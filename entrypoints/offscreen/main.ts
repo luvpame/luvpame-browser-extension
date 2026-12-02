@@ -5,6 +5,8 @@ import { isRecord } from "../../lib/copy-protocol";
 import {
   OFFSCREEN_PREPARE_TRANSLATION,
   OFFSCREEN_PREWARM_TRANSLATION,
+  OFFSCREEN_TRANSLATION_READINESS,
+  PREPARE_TRANSLATION_PROGRESS,
   TRANSLATE,
   TRANSLATE_BATCH,
   REPRIORITIZE_TRANSLATIONS,
@@ -28,6 +30,29 @@ type TranslationJob = { controller: AbortController; distance: number };
 const translations = new Map<string, Map<string, TranslationJob>>();
 browser.runtime.onMessage.addListener((message: unknown, sender, respond) => {
   if (sender.id !== browser.runtime.id || sender.tab || !isRecord(message)) return;
+  if (message.type === OFFSCREEN_TRANSLATION_READINESS) {
+    if (!isTranslationProvider(message.provider)) {
+      respond({ ok: false, error: "翻訳モデルの設定が不正です。" });
+      return;
+    }
+    const provider = message.provider;
+    void (async () => {
+      try {
+        const readiness =
+          provider.kind === "browser"
+            ? await (
+                await import("../../features/translate/engine")
+              ).browserTranslationReadiness(provider.model)
+            : await (
+                await import("../../features/translate/ollama")
+              ).ollamaTranslationReadiness(provider.model);
+        respond({ ok: true, readiness });
+      } catch (error) {
+        respond({ ok: false, error: errorText(error) });
+      }
+    })();
+    return true;
+  }
   if (
     message.type === OFFSCREEN_PREPARE_TRANSLATION ||
     message.type === OFFSCREEN_PREWARM_TRANSLATION
@@ -46,7 +71,11 @@ browser.runtime.onMessage.addListener((message: unknown, sender, respond) => {
             : engine.prepareTranslation;
         const result = await prepare(model, {
           signal: new AbortController().signal,
-          onProgress: () => {},
+          onProgress: (progress) => {
+            void browser.runtime
+              .sendMessage({ type: PREPARE_TRANSLATION_PROGRESS, model, message: progress })
+              .catch(() => {});
+          },
         });
         respond({ ok: true, ...result });
       } catch (error) {

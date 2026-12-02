@@ -1,5 +1,6 @@
 import {
   ModelManager,
+  ModelValidationStatus,
   type Model,
   Wllama,
   type RawCompletionParams,
@@ -11,6 +12,7 @@ import type {
   TranslationDevice,
   TranslationModel,
   TranslationOptions,
+  TranslationPreparationState,
 } from "./shared";
 import { translationPrompt, TRANSLATION_STOP } from "./prompt";
 import { scheduleTranslation, translationCache, translationCacheKey } from "./scheduler";
@@ -18,6 +20,8 @@ import { scheduleTranslation, translationCache, translationCacheKey } from "./sc
 type LoadedModel = { runtime: Wllama; model: TranslationModel; device: TranslationDevice };
 
 let loadedModel: LoadedModel | undefined;
+const preparingModels = new Map<TranslationModel, number>();
+const preparationMessages = new Map<TranslationModel, string>();
 type BrowserTranslation = { text: string; device: TranslationDevice };
 type InFlightTranslation = {
   controller: AbortController;
@@ -54,82 +58,96 @@ async function loadModel(
   cached?: Model,
 ): Promise<LoadedModel> {
   if (loadedModel?.model === model) return loadedModel;
-  if (loadedModel) {
-    const previous = loadedModel;
-    loadedModel = undefined;
-    await previous.runtime.exit();
-  }
-  options.signal.throwIfAborted();
-  let device: TranslationDevice = (await canUseGpu()) ? "gpu" : "cpu";
-  options.signal.throwIfAborted();
-  for (;;) {
-    let collectingLogs = true;
-    let nativeDevice: TranslationDevice | undefined;
-    let offloadedDevice: TranslationDevice | undefined;
-    const captureLog = (...args: unknown[]) => {
-      if (!collectingLogs) return;
-      for (const message of args) {
-        if (typeof message !== "string") continue;
-        const offloaded = /offloaded (\d+)\/\d+ layers to GPU/i.exec(message);
-        if (offloaded) offloadedDevice = Number(offloaded[1]) > 0 ? "gpu" : "cpu";
-        if (/ggml_webgpu: Failed to get (?:an adapter|a device):/i.test(message)) {
-          nativeDevice = "cpu";
-        } else if (/using device WebGPU/i.test(message)) {
-          nativeDevice = "gpu";
-        }
-      }
-    };
-    const runtime = new Wllama(
-      { default: new URL("vendor/wllama.wasm", browser.runtime.getURL("/")).href },
-      {
-        allowOffline: true,
-        suppressNativeLog: false,
-        logger: { debug: captureLog, log: captureLog, warn: captureLog, error: captureLog },
-      },
-    );
-    runtime.setCompat({
-      worker: new URL("vendor/wllama-compat-worker.js", browser.runtime.getURL("/")).href,
-      wasm: new URL("vendor/wllama-compat.wasm", browser.runtime.getURL("/")).href,
-    });
-    options.onProgress("翻訳の準備をしています…");
-    try {
-      const params = {
-        n_ctx: device === "gpu" ? 8192 : 4096,
-        n_parallel: device === "gpu" ? 2 : 1,
-        kv_unified: false,
-        swa_full: true,
-        ...(device === "gpu" ? { cont_batching: true } : {}),
-        n_gpu_layers: device === "gpu" ? 999 : 0,
-        n_threads:
-          device === "gpu"
-            ? 1
-            : Math.max(1, Math.min(8, Math.floor((navigator.hardwareConcurrency || 2) / 2))),
-        warmup: true,
-        cache_idle_slots: false,
-        ctx_shift: false,
-        signal: options.signal,
-        progressCallback: ({ loaded, total }: { loaded: number; total: number }) => {
-          if (!options.signal.aborted) {
-            const percent =
-              total > 0 ? ` ${Math.min(100, Math.floor((loaded / total) * 100))}%` : "";
-            options.onProgress(`翻訳モデルをダウンロードしています…${percent}`);
+  preparingModels.set(model, (preparingModels.get(model) ?? 0) + 1);
+  try {
+    if (loadedModel) {
+      const previous = loadedModel;
+      loadedModel = undefined;
+      await previous.runtime.exit();
+    }
+    options.signal.throwIfAborted();
+    let device: TranslationDevice = (await canUseGpu()) ? "gpu" : "cpu";
+    options.signal.throwIfAborted();
+    for (;;) {
+      let collectingLogs = true;
+      let nativeDevice: TranslationDevice | undefined;
+      let offloadedDevice: TranslationDevice | undefined;
+      const captureLog = (...args: unknown[]) => {
+        if (!collectingLogs) return;
+        for (const message of args) {
+          if (typeof message !== "string") continue;
+          const offloaded = /offloaded (\d+)\/\d+ layers to GPU/i.exec(message);
+          if (offloaded) offloadedDevice = Number(offloaded[1]) > 0 ? "gpu" : "cpu";
+          if (/ggml_webgpu: Failed to get (?:an adapter|a device):/i.test(message)) {
+            nativeDevice = "cpu";
+          } else if (/using device WebGPU/i.test(message)) {
+            nativeDevice = "gpu";
           }
+        }
+      };
+      const runtime = new Wllama(
+        { default: new URL("vendor/wllama.wasm", browser.runtime.getURL("/")).href },
+        {
+          allowOffline: true,
+          suppressNativeLog: false,
+          logger: { debug: captureLog, log: captureLog, warn: captureLog, error: captureLog },
         },
-      } satisfies NonNullable<Parameters<Wllama["loadModelFromUrl"]>[1]>;
-      if (cached) await runtime.loadModel(cached, params);
-      else await runtime.loadModelFromUrl(modelUrl(model), params);
-      options.signal.throwIfAborted();
-      const loadedDevice = offloadedDevice ?? nativeDevice ?? device;
-      loadedModel = { runtime, model, device: loadedDevice };
-      return loadedModel;
-    } catch (error) {
-      await runtime.exit();
-      options.signal.throwIfAborted();
-      if (device === "cpu") throw error;
-      options.onProgress("翻訳の準備を続けています…");
-      device = "cpu";
-    } finally {
-      collectingLogs = false;
+      );
+      runtime.setCompat({
+        worker: new URL("vendor/wllama-compat-worker.js", browser.runtime.getURL("/")).href,
+        wasm: new URL("vendor/wllama-compat.wasm", browser.runtime.getURL("/")).href,
+      });
+      preparationMessages.set(model, "翻訳の準備をしています…");
+      options.onProgress("翻訳の準備をしています…");
+      try {
+        const params = {
+          n_ctx: device === "gpu" ? 8192 : 4096,
+          n_parallel: device === "gpu" ? 2 : 1,
+          kv_unified: false,
+          swa_full: true,
+          ...(device === "gpu" ? { cont_batching: true } : {}),
+          n_gpu_layers: device === "gpu" ? 999 : 0,
+          n_threads:
+            device === "gpu"
+              ? 1
+              : Math.max(1, Math.min(8, Math.floor((navigator.hardwareConcurrency || 2) / 2))),
+          warmup: true,
+          cache_idle_slots: false,
+          ctx_shift: false,
+          signal: options.signal,
+          progressCallback: ({ loaded, total }: { loaded: number; total: number }) => {
+            if (!options.signal.aborted) {
+              const percent =
+                total > 0 ? ` ${Math.min(100, Math.floor((loaded / total) * 100))}%` : "";
+              const message = `翻訳モデルをダウンロードしています…${percent}`;
+              preparationMessages.set(model, message);
+              options.onProgress(message);
+            }
+          },
+        } satisfies NonNullable<Parameters<Wllama["loadModelFromUrl"]>[1]>;
+        if (cached) await runtime.loadModel(cached, params);
+        else await runtime.loadModelFromUrl(modelUrl(model), params);
+        options.signal.throwIfAborted();
+        const loadedDevice = offloadedDevice ?? nativeDevice ?? device;
+        loadedModel = { runtime, model, device: loadedDevice };
+        return loadedModel;
+      } catch (error) {
+        await runtime.exit();
+        options.signal.throwIfAborted();
+        if (device === "cpu") throw error;
+        preparationMessages.set(model, "翻訳の準備を続けています…");
+        options.onProgress("翻訳の準備を続けています…");
+        device = "cpu";
+      } finally {
+        collectingLogs = false;
+      }
+    }
+  } finally {
+    const count = (preparingModels.get(model) ?? 1) - 1;
+    if (count > 0) preparingModels.set(model, count);
+    else {
+      preparingModels.delete(model);
+      preparationMessages.delete(model);
     }
   }
 }
@@ -177,6 +195,23 @@ async function runTranslation(
   }
   if (!translated.trim()) throw new Error("翻訳結果が空でした。再試行してください。");
   return { text: translated.trim(), device: loaded.device };
+}
+
+export async function browserTranslationReadiness(
+  model: TranslationModel,
+): Promise<TranslationPreparationState> {
+  if ((preparingModels.get(model) ?? 0) > 0)
+    return { state: "preparing", message: preparationMessages.get(model) };
+  if (loadedModel?.model === model) return { state: "ready" };
+  const cached = (await new ModelManager().getModels()).find(
+    (saved) => saved.url === modelUrl(model) && saved.validate() === ModelValidationStatus.VALID,
+  );
+  return cached
+    ? { state: "ready" }
+    : {
+        state: "missing",
+        reason: "選択した翻訳モデルがこの端末にダウンロードされていません。",
+      };
 }
 
 export function prewarmTranslation(
