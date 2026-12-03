@@ -233,6 +233,21 @@ describe("ページ翻訳", () => {
     controller.toggle();
     expect(document.body.innerHTML).toBe(original);
   });
+  it("グリッド配置の本文では訳を原文と同じ列と幅に置く", async () => {
+    document.body.innerHTML =
+      '<main><div style="display:grid;grid-template-columns:repeat(12,1fr)"><p style="grid-column:4/span 6;justify-self:center;max-width:720px">Grid paragraph.</p></div></main>';
+    const send = vi.fn(async () => success());
+    mount(send).toggle();
+    await tick();
+    const paragraph = document.querySelector("p")!;
+    const host = paragraph.nextElementSibling as HTMLElement;
+    expect(host.matches("[data-luvpame-translation]")).toBe(true);
+    expect(host.style.gridColumn).toBe("4/span 6");
+    expect(host.style.justifySelf).toBe("center");
+    expect(host.style.maxWidth).toBe("720px");
+    expect(host.style.width).toBe("100%");
+  });
+
   it("原文を保ったまま段落直後へ訳を出し、再toggleで撤去する", async () => {
     document.body.innerHTML =
       '<main><p>Hello world.</p><p>Another paragraph.</p></main><nav><p>Navigation links</p></nav><pre>const value = 1;</pre><div contenteditable="true">Editable text</div>';
@@ -456,7 +471,7 @@ describe("ページ翻訳", () => {
 });
 
 describe("原文を置き換えるページ翻訳", () => {
-  it("Textだけを書き換えて空白・リンク・コード・表・リストを保ち、再実行で完全に戻す", async () => {
+  it("リンクを平文化しつつ空白・リンク・コード・表・リストの要素を保ち、再実行で完全に戻す", async () => {
     document.body.innerHTML = `<main><article><p>  Hello <a href="/next"><em>linked world</em></a>! <code>keepCode()</code> after code.\n</p><table><tbody><tr><td>Table cell.</td></tr></tbody></table><ul><li>List item.</li></ul><nav><p>Navigation text.</p></nav><button>Button text.</button><div class="not-prose"><p>Demo text.</p></div></article></main>`;
     const original = document.body.innerHTML;
     const paragraph = document.querySelector("p")!;
@@ -469,9 +484,7 @@ describe("原文を置き換えるページ翻訳", () => {
     const controller = mount(send);
     expect(controller.toggle("replace")).toEqual({ ok: true, active: true });
     await tick();
-    expect(paragraph.childNodes).toHaveLength(nodes.length);
-    nodes.forEach((node, index) => expect(paragraph.childNodes[index]).toBe(node));
-    expect(paragraph.textContent).toBe("  日本語 日本語! keepCode() 日本語\n");
+    expect(paragraph.textContent).toBe("  日本語 keepCode() 日本語\n");
     expect(document.querySelector("a")).toBe(link);
     expect(document.querySelector("code")).toBe(code);
     expect(document.querySelector("tr")?.children).toHaveLength(1);
@@ -483,17 +496,40 @@ describe("原文を置き換えるページ翻訳", () => {
     expect(document.querySelector(".not-prose")?.textContent).toBe("Demo text.");
     expect(output()).toEqual([]);
     expect(send.mock.calls.map(([message]) => message)).toEqual(
-      ["Hello", "linked world", "after code.", "Table cell.", "List item."].map((text) =>
+      ["Hello linked world!", "after code.", "Table cell.", "List item."].map((text) =>
         expect.objectContaining({ type: TRANSLATE, text }),
       ),
     );
-    link.click();
-    expect(onClick).toHaveBeenCalledOnce();
+    expect(link.textContent).toBe("");
     expect(controller.toggle("replace")).toEqual({ ok: true, active: false });
     expect(document.body.innerHTML).toBe(original);
     nodes.forEach((node, index) => expect(paragraph.childNodes[index]).toBe(node));
     link.click();
-    expect(onClick).toHaveBeenCalledTimes(2);
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it("リンクをまたぐ文を1つの文字列として翻訳し、リンク表示を平文に倒してOFFで戻す", async () => {
+    document.body.innerHTML = `<main><article><p>We strongly support the <a href="https://example.com/guidance">guidance issued</a> by the U.S. government urging organizations to move.</p></article></main>`;
+    const original = document.body.innerHTML;
+    const paragraph = document.querySelector("p")!;
+    const link = document.querySelector("a")!;
+    const send = vi.fn(async (_message: unknown) =>
+      success("私たちは米国政府のガイダンスを強く支持します"),
+    );
+    const controller = mount(send);
+    controller.toggle("replace");
+    await tick();
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        type: TRANSLATE,
+        text: "We strongly support the guidance issued by the U.S. government urging organizations to move.",
+      }),
+    );
+    expect(paragraph.textContent).toBe("私たちは米国政府のガイダンスを強く支持します");
+    expect(link.textContent).toBe("");
+    expect(link.getAttribute("href")).toBe("https://example.com/guidance");
+    controller.toggle("replace");
+    expect(document.body.innerHTML).toBe(original);
   });
 
   it("空の進捗では原文を残し、途中訳の後で失敗したら原文を復元してエラーを添える", async () => {
@@ -571,9 +607,11 @@ describe("原文を置き換えるページ翻訳", () => {
       const settled = mutations;
       await tick();
       expect(mutations).toBe(settled);
-      expect(send).toHaveBeenCalledTimes(2);
+      expect(send).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ text: "First fragment. Second fragment." }),
+      );
       expect(document.querySelector("p")?.textContent).toBe("First fragment. Second fragment.");
-      expect(output()).toEqual(["翻訳できませんでした。", "翻訳できませんでした。"]);
+      expect(output()).toEqual(["翻訳できませんでした。"]);
     } finally {
       observer.disconnect();
     }
@@ -602,7 +640,7 @@ describe("原文を置き換えるページ翻訳", () => {
     expect(node.textContent).toBe("新しい確定訳");
   });
 
-  it("自分の英文出力を再翻訳せず、SPAの変更・追加だけ翻訳し、サイト側の変更を復元で消さない", async () => {
+  it("自分の英文出力を再翻訳せず、SPAの変更を原文単位で追い、サイト側の変更を復元で消さない", async () => {
     document.body.innerHTML = "<main><p>Original sentence.</p></main>";
     const send = vi.fn(async () => success("Translated English output."));
     const controller = mount(send);
@@ -621,7 +659,10 @@ describe("原文を置き換えるページ翻訳", () => {
     paragraph.append(added);
     await tick();
     expect(send).toHaveBeenCalledTimes(3);
-    expect(added.textContent).toBe("Translated English output.");
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: "Updated source.New fragment." }),
+    );
+    expect(paragraph.textContent).toBe("Translated English output.");
     node.textContent = "Site changed immediately before reset.";
     controller.toggle("replace");
     expect(node.textContent).toBe("Site changed immediately before reset.");
@@ -1207,8 +1248,7 @@ describe.each(["below", "replace"] as const)("表示方式 %s と翻訳先", (mo
             "Review important changes.",
           ]
         : [
-            "Autoapprover",
-            "evaluates selected pull requests.",
+            "Autoapprover evaluates selected pull requests.",
             "Configure approval settings.",
             "Review important changes.",
           ]
@@ -1218,7 +1258,7 @@ describe.each(["below", "replace"] as const)("表示方式 %s と翻訳先", (mo
     expect(paragraphs.map((paragraph) => paragraph.textContent)).toEqual(
       mode === "below"
         ? ["Autoapprover evaluates selected pull requests.", "Configure approval settings."]
-        : ["日本語の訳 日本語の訳", "日本語の訳"],
+        : ["日本語の訳", "日本語の訳"],
     );
     expect(output()).toEqual(mode === "below" ? ["日本語の訳", "日本語の訳", "日本語の訳"] : []);
     controller.toggle(mode);
@@ -1392,12 +1432,10 @@ describe.each(["below", "replace"] as const)("見出しの翻訳設定 %s", (mod
     const send = vi.fn(async (_message: unknown) => success());
     mount(send).toggle(mode, "ja", "translate");
     await tick();
-    expect(requested(send)).toEqual(
-      mode === "below" ? ["Why this CLI Loose text."] : ["Why this CLI", "Loose text."],
-    );
+    expect(requested(send)).toEqual(["Why this CLI Loose text."]);
     expect(output()).toEqual(mode === "below" ? ["日本語の訳"] : []);
     expect(document.querySelector("main > div")?.textContent).toBe(
-      mode === "replace" ? "日本語の訳 日本語の訳" : "Why this CLI Loose text.",
+      mode === "replace" ? "日本語の訳" : "Why this CLI Loose text.",
     );
   });
 
@@ -1410,7 +1448,7 @@ describe.each(["below", "replace"] as const)("見出しの翻訳設定 %s", (mod
     send.mockClear();
     span.setAttribute("role", "heading");
     await tick();
-    expect(requested(send)).toEqual(mode === "below" ? ["Loose text."] : []);
+    expect(requested(send)).toEqual(["Loose text."]);
     expect(output()).toEqual(mode === "below" ? ["日本語の訳"] : []);
     expect(document.querySelector("main > div")?.textContent).toBe(
       mode === "replace" ? "Why this CLI 日本語の訳" : "Why this CLI Loose text.",
@@ -1418,11 +1456,11 @@ describe.each(["below", "replace"] as const)("見出しの翻訳設定 %s", (mod
     send.mockClear();
     span.removeAttribute("role");
     await tick();
-    expect(requested(send)).toEqual(
-      mode === "below" ? ["Why this CLI Loose text."] : ["Why this CLI"],
-    );
+    expect(requested(send)).toEqual(["Why this CLI Loose text."]);
     expect(output()).toEqual(mode === "below" ? ["日本語の訳"] : []);
-    expect(span.textContent).toBe(mode === "replace" ? "日本語の訳" : "Why this CLI");
+    expect(span.textContent).toBe(mode === "replace" ? "" : "Why this CLI");
+    if (mode === "replace")
+      expect(document.querySelector("main > div")?.textContent).toBe("日本語の訳");
   });
 
   it.each(["original", "translate"] as const)(
@@ -1464,14 +1502,14 @@ it("keeps the first paragraph and headings separate while batching plain short l
   expect(output()).toEqual(["見出し", "見出し", "見出し", "バージョン3", "設定済み", "次へ"]);
 });
 
-it("keeps link fragments out of short-label batches in replacement mode", async () => {
+it("translates text around a link as one sentence in replacement mode", async () => {
   document.body.innerHTML =
     '<article><h1>Article heading</h1><p>Read <a href="/guide">this guide</a> today</p></article>';
   const send = vi.fn(async (_message: unknown) => success());
   mount(send).toggle("replace");
   await tick();
   expect(send.mock.calls.map(([message]) => message)).toEqual(
-    ["Article heading", "Read", "this guide", "today"].map((text) =>
+    ["Article heading", "Read this guide today"].map((text) =>
       expect.objectContaining({ type: TRANSLATE, text }),
     ),
   );

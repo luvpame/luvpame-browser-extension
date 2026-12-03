@@ -267,7 +267,7 @@ export function createTranslationController({
     host.setAttribute(OWN, "");
     host.setAttribute("aria-busy", "true");
     host.style.cssText =
-      "all:initial;display:block;color:inherit;margin:0.35em 0 0.75em;padding:8px 12px;background:color-mix(in srgb,currentColor 4%,transparent);border-inline-start:1px solid color-mix(in srgb,currentColor 22%,transparent);";
+      "all:initial;display:block;box-sizing:border-box;color:inherit;margin:0.35em 0 0.75em;padding:8px 12px;background:color-mix(in srgb,currentColor 4%,transparent);border-inline-start:1px solid color-mix(in srgb,currentColor 22%,transparent);";
     const original = win.getComputedStyle(element);
     for (const property of [
       "font-family",
@@ -297,18 +297,37 @@ export function createTranslationController({
   const placeOutput = (element: Element, host: HTMLElement) => {
     if (element.matches("td,th,li,dt,dd")) {
       if (element.lastChild !== host) element.append(host);
-    } else if (element.nextSibling !== host) element.after(host);
+      return;
+    }
+    const parent = element.parentElement;
+    const grid = parent && win.getComputedStyle(parent).display.includes("grid");
+    if (grid) {
+      const original = win.getComputedStyle(element);
+      host.style.gridColumn = original.gridColumn;
+      host.style.justifySelf = original.justifySelf;
+      host.style.maxWidth = original.maxWidth;
+      host.style.width = "100%";
+    } else {
+      host.style.gridColumn = "";
+      host.style.justifySelf = "";
+      host.style.maxWidth = "";
+      host.style.width = "";
+    }
+    if (element.nextSibling !== host) element.after(host);
   };
   const textExcluded = () =>
     active?.headings === "original" ? PAGE_EXCLUDED_WITH_HEADINGS : PAGE_EXCLUDED;
   const unchanged = (entry: Entry) => {
     if (entry.mode === "below") return sourceText(entry.element, textExcluded()) === entry.text;
     const inactiveText = entry.unit === "inline" ? "" : entry.original;
+    const errorWithoutOutput =
+      entry.unit === "inline" && entry.error !== undefined && !entry.element.contains(entry.node);
     if (
-      !entry.element.contains(entry.node) ||
-      !entry.node.parentElement ||
-      entry.node.parentElement.closest(textExcluded()) ||
-      entry.node.data !== (entry.applied ?? inactiveText)
+      !errorWithoutOutput &&
+      (!entry.element.contains(entry.node) ||
+        !entry.node.parentElement ||
+        entry.node.parentElement.closest(textExcluded()) ||
+        entry.node.data !== (entry.applied ?? inactiveText))
     )
       return false;
     if (entry.unit === "node") return true;
@@ -593,6 +612,20 @@ export function createTranslationController({
   };
   const refresh = () => {
     if (!active) return;
+    const originalText = new Map<Text, string>();
+    for (const entry of entries.values()) {
+      if (entry.mode === "below") continue;
+      if (entry.unit === "node") {
+        if (entry.applied !== undefined && entry.node.data === entry.applied)
+          originalText.set(entry.node, entry.original);
+      } else {
+        entry.hidden.forEach((node, index) => {
+          const inactiveText = entry.applied === undefined ? entry.originals[index] : "";
+          if (node.data === inactiveText) originalText.set(node, entry.originals[index]!);
+        });
+      }
+    }
+    const textData = (node: Text) => originalText.get(node) ?? node.data;
     const candidates = new Map<Element | Text, Candidate>();
     const blocks = scope
       ? Array.from(doc.querySelectorAll(scope.roots)).flatMap((root) =>
@@ -611,39 +644,23 @@ export function createTranslationController({
             text,
             coversBlockText: permanentOnly || text === sourceText(element),
           });
-      } else if (scope?.textUnit === "inline") {
+      } else {
         const units = inlineTextUnits(element);
-        const texts = units.map((nodes) => nodes.map((node) => node.data).join(""));
+        const texts = units.map((nodes) => nodes.map((node) => textData(node)).join(""));
         const wholeText = permanentOnly ? texts.join("").trim() : sourceText(element);
+        const alwaysInline = scope?.textUnit === "inline";
         for (const [index, nodes] of units.entries()) {
           const first = nodes[0];
-          if (first)
-            candidates.set(first, {
-              element,
-              nodes,
-              text: texts[index]!,
-              coversBlockText: units.length === 1 && texts[index]!.trim() === wholeText,
-            });
+          if (!first) continue;
+          const text = texts[index]!;
+          const coversBlockText = units.length === 1 && text.trim() === wholeText;
+          candidates.set(
+            first,
+            !alwaysInline && nodes.length === 1
+              ? { element, text, coversBlockText }
+              : { element, nodes, text, coversBlockText },
+          );
         }
-      } else {
-        const nodes: Text[] = [];
-        let wholeText = "";
-        const walker = doc.createTreeWalker(element, win.NodeFilter.SHOW_TEXT);
-        while (walker.nextNode()) {
-          const node = walker.currentNode;
-          const parent = node.parentElement;
-          if (node instanceof win.Text && parent && !parent.closest(PAGE_EXCLUDED)) {
-            wholeText += node.data;
-            if (permanentOnly || !parent.closest(excluded)) nodes.push(node);
-          }
-        }
-        const completeText = wholeText.trim();
-        for (const node of nodes)
-          candidates.set(node, {
-            element,
-            text: node.data,
-            coversBlockText: node.data.trim() === completeText,
-          });
       }
     }
     for (const [key, entry] of entries) {
