@@ -46,6 +46,35 @@ describe("github-devin-redirect", () => {
     }
   });
 
+  it("shows visible service icons inline without changing the link labels", () => {
+    ensureDevinRedirectButtons(document, new URL("https://github.com/luvpame/demo/pull/123"));
+
+    const [devinLink, linearLink] = links();
+    if (!devinLink || !linearLink) throw new Error("expected both review links");
+    expect(devinLink.textContent).toBe("Devin Review");
+    expect(linearLink.textContent).toBe("Linear Review");
+    expect(devinLink.getAttribute("aria-label")).toBe("Devin Review（別タブで開く）");
+    expect(linearLink.getAttribute("aria-label")).toBe("Linear Review（別タブで開く）");
+
+    const icons = [devinLink, linearLink].map((link) => {
+      const icon = link.querySelector<SVGSVGElement>("svg");
+      if (!icon) throw new Error("expected each review link to contain an inline SVG icon");
+      return icon;
+    });
+
+    for (const icon of icons) {
+      expect(icon.getAttribute("aria-hidden")).toBe("true");
+      expect(icon.hasAttribute("hidden")).toBe(false);
+      expect(icon.getAttribute("viewBox")).toBeTruthy();
+      expect(Number(icon.getAttribute("width"))).toBeGreaterThan(0);
+      expect(Number(icon.getAttribute("height"))).toBeGreaterThan(0);
+      expect(icon.childElementCount).toBeGreaterThan(0);
+    }
+    expect(icons[0]!.outerHTML).toContain("currentColor");
+    expect(icons[1]!.outerHTML).toContain("#5E6AD2");
+    expect(icons[0]!.outerHTML).not.toBe(icons[1]!.outerHTML);
+  });
+
   it("does not mutate the header when the current links are already present", async () => {
     const url = new URL("https://github.com/luvpame/demo/pull/123");
     ensureDevinRedirectButtons(document, url);

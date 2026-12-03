@@ -18,12 +18,16 @@ export const buildLinearReviewUrl = ({ owner, repo, pullNumber }: PullRequestUrl
 interface ReviewLinkSpec {
   key: "devin" | "linear";
   label: string;
+  icon: string;
   buildHref: (context: PullRequestUrlInput) => string;
 }
 
+const DEVIN_ICON = `<svg class="review-link-icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M7 8l5 9 5-9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="7" cy="7" r="2.8" fill="currentColor"/><circle cx="12" cy="17" r="2.8" fill="currentColor"/><circle cx="17" cy="7" r="2.8" fill="currentColor"/></svg>`;
+const LINEAR_ICON = `<svg class="review-link-icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path fill="#5E6AD2" d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z"/></svg>`;
+
 const REVIEW_LINKS: ReviewLinkSpec[] = [
-  { key: "devin", label: "Devin Review", buildHref: buildDevinReviewUrl },
-  { key: "linear", label: "Linear Review", buildHref: buildLinearReviewUrl },
+  { key: "devin", label: "Devin Review", icon: DEVIN_ICON, buildHref: buildDevinReviewUrl },
+  { key: "linear", label: "Linear Review", icon: LINEAR_ICON, buildHref: buildLinearReviewUrl },
 ];
 
 export const getRepoRedirectContext = (url: URL): PullRequestUrlInput | null => {
@@ -89,6 +93,11 @@ const ensureStyle = (doc: Document): void => {
       outline-offset: 2px;
     }
 
+    #${DEVIN_REDIRECT_CONTAINER_ID} .review-link-icon {
+      flex: none;
+      margin-right: 6px;
+    }
+
     @media (prefers-reduced-motion: reduce) {
       #${DEVIN_REDIRECT_CONTAINER_ID},
       #${DEVIN_REDIRECT_CONTAINER_ID} *,
@@ -106,7 +115,8 @@ const ensureStyle = (doc: Document): void => {
 const createReviewLink = (doc: Document, spec: ReviewLinkSpec): HTMLAnchorElement => {
   const link = doc.createElement("a");
   link.dataset.reviewTarget = spec.key;
-  link.textContent = spec.label;
+  link.innerHTML = spec.icon;
+  link.append(spec.label);
   link.target = "_blank";
   link.rel = "noopener noreferrer";
   link.setAttribute("aria-label", `${spec.label}（別タブで開く）`);
