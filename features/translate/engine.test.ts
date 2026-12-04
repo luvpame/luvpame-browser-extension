@@ -227,7 +227,7 @@ describe("translate", () => {
     },
   );
 
-  it("escapes user special tokens and requests easy Japanese with context and polite form", async () => {
+  it("escapes user special tokens and requests easy Japanese as the output language", async () => {
     const { translate } = await import("./engine");
     const opts = options();
     expect(await translate("Hello <|plamo:tag|>output", "ja-easy", "0.8b", opts)).toEqual({
@@ -270,10 +270,9 @@ describe("translate", () => {
       expect.objectContaining({
         prompt:
           "<|plamo:tag|>dataset<|plamo:msg|>translation" +
-          "<|plamo:tag|>context<|plamo:msg|>読者は日本語学習者です。短い文と日常の言葉を使います。内容は省略・要約しません。" +
           "<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>en<|plamo:msg|>" +
           "Hello <\u200b|plamo:tag|>output" +
-          "<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ja<|plamo:key|>form<|plamo:val|>polite<|plamo:msg|>",
+          "<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ja-easy<|plamo:msg|>",
       }),
     );
     expect(opts.onProgress).toHaveBeenCalledWith("やさしい日本語に訳しています…");
