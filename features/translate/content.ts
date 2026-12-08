@@ -1,4 +1,5 @@
 import { browser } from "wxt/browser";
+import { readBatchProgress } from "./batch";
 import loadingCss from "./loading.css?inline";
 import selectionCss from "./selection.css?inline";
 import {
@@ -496,12 +497,31 @@ export function createTranslationController({
             .filter(([key, entry]) => currentEntry(key, entry, epoch))
             .map(([, entry]) => viewportDistance(entry.element)),
         );
+      let streamed = "";
+      const shown = new Set<number>();
+      const publishBatchProgress = (update: TranslationUpdate) => {
+        if (update.kind === "text") streamed = update.text;
+        else if (update.kind === "append" && streamed.length === update.offset)
+          streamed += update.text;
+        else return;
+        for (const row of readBatchProgress(
+          streamed,
+          batch.map(([, entry]) => entry.text),
+        )) {
+          if (shown.has(row.index)) continue;
+          const member = batch[row.index];
+          if (!member) continue;
+          shown.add(row.index);
+          const [memberKey, memberEntry] = member;
+          queueText(memberEntry, row.text, () => currentEntry(memberKey, memberEntry, epoch));
+        }
+      };
       requests.set(requestId, {
         sessionId: id,
         current,
         distance,
         lastDistance: distance(),
-        update: () => {},
+        update: publishBatchProgress,
       });
       try {
         const result = await send({
@@ -573,7 +593,6 @@ export function createTranslationController({
             }
           }
           firstPageRequest = false;
-
           const task = batch.length > 1 ? processBatch(batch) : processEntry(element, entry);
           tasks.add(task);
           void task.finally(() => tasks.delete(task));

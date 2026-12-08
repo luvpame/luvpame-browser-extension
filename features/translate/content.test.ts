@@ -1655,6 +1655,47 @@ it("batches only complete inline units in scoped replacement mode", async () => 
   ]);
 });
 
+it("streams completed numbered lines from a batch before the batch finishes", async () => {
+  document.body.innerHTML =
+    "<article><h1>Article heading</h1><p>Alpha source.</p><p>Beta source.</p></article>";
+  let batchRequest: { sessionId: string; requestId: string } | undefined;
+  let finishBatch: (result: unknown) => void = () => {};
+  const send = vi.fn((message: unknown) => {
+    if (isTranslationBatchRequest(message)) {
+      batchRequest = message;
+      return new Promise((resolve) => {
+        finishBatch = resolve;
+      });
+    }
+    return Promise.resolve(success("見出し"));
+  });
+  const controller = mount(send);
+  controller.toggle();
+  await tick();
+  if (!batchRequest) throw new Error("Batch request missing");
+  const first = "1. アルファ\n";
+  controller.progress(batchRequest.sessionId, batchRequest.requestId, {
+    kind: "text",
+    text: first,
+  });
+  expect(output()).toEqual(["見出し", "アルファ", ""]);
+  controller.progress(batchRequest.sessionId, batchRequest.requestId, {
+    kind: "append",
+    offset: first.length,
+    text: "2. ベ",
+  });
+  expect(output()).toEqual(["見出し", "アルファ", ""]);
+  controller.progress(batchRequest.sessionId, batchRequest.requestId, {
+    kind: "append",
+    offset: first.length + "2. ベ".length,
+    text: "ータ\n",
+  });
+  expect(output()).toEqual(["見出し", "アルファ", "ベータ"]);
+  finishBatch({ ok: true, texts: ["アルファ確定", "ベータ確定"], device: "gpu" });
+  await tick();
+  expect(output()).toEqual(["見出し", "アルファ確定", "ベータ確定"]);
+});
+
 it("commits only live batch members after one label disappears", async () => {
   document.body.innerHTML =
     "<article><h1>Article heading</h1><p>Alpha</p><p>Beta</p><p>Gamma</p></article>";

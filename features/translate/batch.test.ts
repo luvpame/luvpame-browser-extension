@@ -17,7 +17,7 @@ beforeEach(() => {
   mocks.translate.mockResolvedValue({ text: "単独訳", device: "gpu" });
 });
 
-it("translates numbered labels once and keeps their numbers and order", async () => {
+it("translates numbered labels once, streams the combined text, and keeps order", async () => {
   const opts = options();
   mocks.translate.mockImplementationOnce(async (_text, _target, _model, given) => {
     given.onText?.("1. 未確定");
@@ -31,9 +31,9 @@ it("translates numbered labels once and keeps their numbers and order", async ()
     "1. Chapter 12\n2. Price 1,000",
     "ja",
     "0.8b",
-    expect.objectContaining({ onText: undefined }),
+    expect.objectContaining({ onText: expect.any(Function) }),
   );
-  expect(opts.onText).not.toHaveBeenCalled();
+  expect(opts.onText).toHaveBeenCalledWith("1. 未確定");
 });
 
 it.each([
