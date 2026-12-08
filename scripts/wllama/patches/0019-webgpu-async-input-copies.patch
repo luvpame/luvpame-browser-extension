@@ -1,0 +1,61 @@
+Copy graph inputs to the device without synchronization.
+
+Every decode step copied each input tensor (tokens, positions, masks, indices) with a full queue
+synchronization before the copy and more synchronization inside the blocking copy, about 20 queue
+waits per step. Each wait costs a fixed round trip to the browser even when the queue is empty, so
+most of the decode step was spent waiting instead of computing. The copies only need queue ordering:
+WriteBuffer captures the data at call time and executes after the work already in the queue, so the
+copy target cannot be overwritten while a previous step still reads it.
+
+The webgpu backend now implements cpy_tensor_async for host to device copies through WriteBuffer,
+and the scheduler uses it for user input tensors when the backend supports it, falling back to the
+synchronized copy otherwise.
+
+--- a/llama.cpp/ggml/src/ggml-backend.cpp
++++ b/llama.cpp/ggml/src/ggml-backend.cpp
+@@ -2106,6 +2106,12 @@
+ 
+     if (input->flags & GGML_TENSOR_FLAG_INPUT) {
+         // inputs from the user must be copied immediately to prevent the user overwriting the data before the copy is done
++        // a backend whose async copy captures the data at call time needs no synchronization: the copy is
++        // ordered after earlier work in the same queue, so the copy target cannot be overwritten while in use
++        if (split_backend->iface.cpy_tensor_async != NULL &&
++            split_backend->iface.cpy_tensor_async(input_backend, split_backend, input, input_cpy)) {
++            return;
++        }
+         if (sched->events[split_backend_id][sched->cur_copy] != NULL) {
+             ggml_backend_event_synchronize(sched->events[split_backend_id][sched->cur_copy]);
+         } else {
+--- a/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu.cpp
++++ b/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu.cpp
+@@ -4006,7 +4006,21 @@
+         // memset the remaining bytes
+         ggml_backend_webgpu_buffer_memset(buf_ctx->global_ctx, buf_ctx->buffer, val32,
+                                           total_offset + (size - remaining_size), remaining_size);
++    }
++}
++
++// host to device copies go through queue.WriteBuffer, which captures the data at call time and is ordered
++// with the rest of the queue, so no synchronization is needed for them
++static bool ggml_backend_webgpu_cpy_tensor_async(ggml_backend_t backend_src,
++                                                 ggml_backend_t backend_dst,
++                                                 const ggml_tensor * src,
++                                                 ggml_tensor *       dst) {
++    GGML_UNUSED(backend_src);
++    if (!ggml_backend_buffer_is_host(src->buffer) || !ggml_is_contiguous(src) || !ggml_is_contiguous(dst)) {
++        return false;
+     }
++    ggml_backend_webgpu_set_tensor_async(backend_dst, dst, src->data, 0, ggml_nbytes(src));
++    return true;
+ }
+ 
+ static void ggml_backend_webgpu_synchronize(ggml_backend_t backend) {
+@@ -4021,7 +4035,7 @@
+     /* .get_tensor_async        = */ NULL,
+     /* .set_tensor_2d_async     = */ NULL,
+     /* .get_tensor_2d_async     = */ NULL,
+-    /* .cpy_tensor_async        = */ NULL,
++    /* .cpy_tensor_async        = */ ggml_backend_webgpu_cpy_tensor_async,
+     /* .synchronize             = */ ggml_backend_webgpu_synchronize,
+     /* .graph_plan_create       = */ NULL,
+     /* .graph_plan_free         = */ NULL,

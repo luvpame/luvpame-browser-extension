@@ -53,6 +53,14 @@
     {
       "file": "0017-plamo-tokenizer-table-build.patch",
       "sha256": "56c099321378f2a1ed3119da9d7ec318e946dedb64a65a86c57b7e98d756adf4"
+    },
+    {
+      "file": "0019-webgpu-async-input-copies.patch",
+      "sha256": "09fe862b0e065a259c3720f5df53385eba4865bd5c11e2b5ca942a747245ac84"
+    },
+    {
+      "file": "0020-webgpu-async-readback.patch",
+      "sha256": "e9945d449ccc42de1a41d8bf6a2e035db1dc4a3203a202e13015f14b6661ff88"
     }
   ],
   "files": {
@@ -61,16 +69,16 @@
       "sha256": "1cdbb0231eeda4226d56756a6a98815a941b41445c7916dc9c154c0b737cacec"
     },
     "wllama.wasm": {
-      "bytes": 10256085,
-      "sha256": "bc6cfcc37ba993be9ba31bd8cff10d2b707d83c7b3429e7a8582ef4e72e85b17"
+      "bytes": 10256410,
+      "sha256": "604b23b1ececef981e5b49ffe95be362a8ceef409416b10f15e55b41ed96d43b"
     },
     "wllama-compat.js": {
       "bytes": 173601,
-      "sha256": "a22d58485177758648b6a0748518a8c3e39e7ceffa057506e4b18a94a0cc7b26"
+      "sha256": "02297f4adeefc6a5b2791ca79351fe102c0f1899a6ac0d810c15e8a631d652a6"
     },
     "wllama-compat.wasm": {
-      "bytes": 18772424,
-      "sha256": "90f240ff86b24aa3716a202d8e6bef07f49fa337ff7c2a215eda15333b37cbad"
+      "bytes": 18773277,
+      "sha256": "247df3cec2431689433cad00c5edad09ca84f3aad3bb4badd9f235a46435bd59"
     }
   }
 }

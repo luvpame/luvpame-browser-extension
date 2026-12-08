@@ -579,12 +579,12 @@ export function createTranslationController({
             for (const candidate of ordered.slice(1)) {
               const text = candidate.entry.text;
               const estimate = Math.ceil(text.length / 4) + 8;
-              if (batch.length === 8) break;
+              if (batch.length === 4) break;
               if (
                 candidate.entry.mode !== entry.mode ||
                 !batchLabel(candidate.entry) ||
                 characters + text.length > 1200 ||
-                tokens + estimate > 320
+                tokens + estimate > 160
               )
                 continue;
               batch.push([candidate.key, candidate.entry]);

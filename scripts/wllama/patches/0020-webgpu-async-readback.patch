@@ -1,0 +1,41 @@
+Read back results without an extra queue synchronization.
+
+ggml_backend_tensor_get_async synchronized the whole queue before the readback copy, but the copy is
+ordered after all prior work in the queue, so the map wait alone is enough. Implements get_tensor_async
+for webgpu so the readback is a single wait.
+
+--- a/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu.cpp
++++ b/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu.cpp
+@@ -4023,6 +4023,23 @@
+     return true;
+ }
+ 
++static void ggml_backend_webgpu_buffer_get_tensor(ggml_backend_buffer_t buffer,
++                                                  const ggml_tensor *   tensor,
++                                                  void *                data,
++                                                  size_t                offset,
++                                                  size_t                size);
++
++// the map of the readback copy already waits for every operation ordered before it in the queue,
++// so reading back does not need a separate queue synchronization first
++static void ggml_backend_webgpu_get_tensor_async(ggml_backend_t backend,
++                                                 const ggml_tensor * tensor,
++                                                 void *               data,
++                                                 size_t               offset,
++                                                 size_t               size) {
++    GGML_UNUSED(backend);
++    ggml_backend_webgpu_buffer_get_tensor(tensor->buffer, tensor, data, offset, size);
++}
++
+ static void ggml_backend_webgpu_synchronize(ggml_backend_t backend) {
+     ggml_backend_webgpu_context * backend_ctx = (ggml_backend_webgpu_context *) backend->context;
+     ggml_backend_webgpu_wait_queue(backend_ctx->webgpu_ctx->global_ctx);
+@@ -4032,7 +4049,7 @@
+     /* .get_name                = */ ggml_backend_webgpu_name,
+     /* .free                    = */ ggml_backend_webgpu_free,
+     /* .set_tensor_async        = */ ggml_backend_webgpu_set_tensor_async,
+-    /* .get_tensor_async        = */ NULL,
++    /* .get_tensor_async        = */ ggml_backend_webgpu_get_tensor_async,
+     /* .set_tensor_2d_async     = */ NULL,
+     /* .get_tensor_2d_async     = */ NULL,
+     /* .cpy_tensor_async        = */ ggml_backend_webgpu_cpy_tensor_async,
