@@ -5,8 +5,10 @@ import {
   DEFAULT_OLLAMA_MODEL,
   readHeadingPolicy,
   readOllamaModel,
+  readSelectionTranslationActivation,
   readTranslationMode,
   saveHeadingPolicy,
+  saveSelectionTranslationActivation,
   saveTranslationMode,
   readTranslationModel,
   readTranslationSettings,
@@ -17,8 +19,10 @@ import {
   isOllamaModel,
   isTranslationModel,
   isPrepareTranslationResult,
+  isSelectionTranslationActivation,
   PREPARE_TRANSLATION,
   type HeadingPolicy,
+  type SelectionTranslationActivation,
   type TranslationMode,
   type TranslationModel,
   type TranslationProvider,
@@ -26,6 +30,8 @@ import {
 
 export function TranslationModelSettings() {
   const [mode, setMode] = useState<TranslationMode>("below");
+  const [selectionActivation, setSelectionActivation] =
+    useState<SelectionTranslationActivation>("button");
   const [headings, setHeadings] = useState<HeadingPolicy>("original");
   const [model, setModel] = useState<TranslationModel>("0.8b");
   const [backend, setBackend] = useState<TranslationProvider["kind"]>("browser");
@@ -39,10 +45,12 @@ export function TranslationModelSettings() {
       readTranslationModel(),
       readOllamaModel(),
       readTranslationMode(),
+      readSelectionTranslationActivation(),
       readHeadingPolicy(),
     ])
-      .then(([provider, model, ollama, mode, headings]) => {
+      .then(([provider, model, ollama, mode, selectionActivation, headings]) => {
         setMode(mode);
+        setSelectionActivation(selectionActivation);
         setHeadings(headings);
         setBackend(provider.kind);
         setModel(model);
@@ -90,6 +98,27 @@ export function TranslationModelSettings() {
   return (
     <fieldset className="model-settings">
       <legend>翻訳設定</legend>
+      <label htmlFor="selection-translation-activation">選択翻訳の開始方法</label>
+      <select
+        id="selection-translation-activation"
+        value={selectionActivation}
+        disabled={!ready}
+        onChange={(event) => {
+          const next = event.target.value;
+          if (!isSelectionTranslationActivation(next)) return;
+          setReady(false);
+          void saveSelectionTranslationActivation(next)
+            .then(() => {
+              setSelectionActivation(next);
+              setStatus("選択翻訳の開始方法を保存しました。次の選択から使用します。");
+            })
+            .catch((error) => setStatus(errorText(error)))
+            .finally(() => setReady(true));
+        }}
+      >
+        <option value="button">選択後のボタンで開始</option>
+        <option value="immediate">選択だけで開始</option>
+      </select>
       <label htmlFor="translation-mode">ページ翻訳の表示方式</label>
       <select
         id="translation-mode"

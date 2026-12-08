@@ -782,6 +782,44 @@ describe("選択翻訳", () => {
     expect(host.style.top).toBe("52px");
   });
 
+  it("既定では選択だけでは送らず、ボタンを押して翻訳を開始する", async () => {
+    const send = vi.fn(async () => success("選択した文章"));
+    mount(send);
+    select();
+    await tick();
+    expect(send).not.toHaveBeenCalled();
+    document
+      .querySelector('[data-luvpame-translation="selection"]')
+      ?.shadowRoot?.querySelector<HTMLElement>(".trigger")
+      ?.click();
+    await tick();
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        type: TRANSLATE,
+        priority: "selection",
+        text: "A selected English sentence.",
+      }),
+    );
+  });
+
+  it("選択だけで翻訳を開始する設定ではパネルと要求を直に出す", async () => {
+    const send = vi.fn(async () => success("選択した文章"));
+    const controller = mount(send);
+    controller.setSelectionActivation("immediate");
+    select();
+    await tick();
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        type: TRANSLATE,
+        priority: "selection",
+        text: "A selected English sentence.",
+      }),
+    );
+    const shadow = document.querySelector('[data-luvpame-translation="selection"]')?.shadowRoot;
+    expect(shadow?.querySelector(".trigger")).toBeNull();
+    expect(shadow?.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+
   it("画面右下ではボタンと翻訳パネルを画面内に収める", async () => {
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
       function (this: HTMLElement) {

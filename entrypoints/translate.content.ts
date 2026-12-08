@@ -1,7 +1,12 @@
 import { defineContentScript } from "#imports";
 import { browser } from "wxt/browser";
 import { watchFeatures } from "../lib/features";
-import { readHeadingPolicy, readTranslationMode } from "../features/translate/settings";
+import {
+  readHeadingPolicy,
+  readSelectionTranslationActivation,
+  readTranslationMode,
+  TRANSLATION_SELECTION_ACTIVATION_KEY,
+} from "../features/translate/settings";
 import { errorText, isRecord } from "../lib/copy-protocol";
 import { createTranslationController } from "../features/translate/content";
 import { createXAutoTranslationController } from "../features/x-auto-translation/content";
@@ -9,6 +14,7 @@ import {
   PAGE_TRANSLATION,
   TRANSLATION_PROGRESS,
   TRANSLATION_READY,
+  isSelectionTranslationActivation,
   isTranslationUpdate,
 } from "../features/translate/shared";
 
@@ -16,6 +22,20 @@ export default defineContentScript({
   matches: ["http://*/*", "https://*/*"],
   main(ctx) {
     const controller = createTranslationController();
+    const syncSelectionActivation = () =>
+      void readSelectionTranslationActivation()
+        .then((activation) => {
+          if (!ctx.isInvalid) controller.setSelectionActivation(activation);
+        })
+        .catch(console.error);
+    const onSelectionActivationChanged = (
+      changes: Record<string, { newValue?: unknown }>,
+      area: string,
+    ) => {
+      if (area !== "local" || !(TRANSLATION_SELECTION_ACTIVATION_KEY in changes)) return;
+      const value = changes[TRANSLATION_SELECTION_ACTIVATION_KEY]?.newValue;
+      controller.setSelectionActivation(isSelectionTranslationActivation(value) ? value : "button");
+    };
     const x = /^(?:x|twitter)\.com$/.test(location.hostname)
       ? createXAutoTranslationController()
       : undefined;
@@ -39,6 +59,9 @@ export default defineContentScript({
       );
       ctx.onInvalidated(stop);
     });
+    browser.storage.onChanged.addListener(onSelectionActivationChanged);
+    ctx.onInvalidated(() => browser.storage.onChanged.removeListener(onSelectionActivationChanged));
+    syncSelectionActivation();
     const onMessage = (
       message: unknown,
       sender: { id?: string; tab?: unknown },

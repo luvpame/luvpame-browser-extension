@@ -22,6 +22,7 @@ export const OFFSCREEN_CANCEL_REQUEST = "luvpame:offscreen-cancel-translation-re
 export const OFFSCREEN_REPRIORITIZE = "luvpame:offscreen-reprioritize";
 export type TranslationMode = "below" | "replace";
 export type HeadingPolicy = "original" | "translate";
+export type SelectionTranslationActivation = "button" | "immediate";
 export type TargetLanguage = "ja" | "ja-easy";
 export type TranslationModel = "0.8b" | "2b";
 export type TranslationDevice = "gpu" | "cpu";
@@ -90,6 +91,9 @@ export type ReprioritizeTranslationsRequest = {
   sessionId: string;
   updates: { requestId: string; distance: number }[];
 };
+export const isSelectionTranslationActivation = (
+  value: unknown,
+): value is SelectionTranslationActivation => value === "button" || value === "immediate";
 export const isSessionId = (value: unknown): value is string =>
   typeof value === "string" && /^[a-zA-Z0-9:_-]{1,160}$/.test(value);
 export const isOffscreenSessionId = (value: unknown): value is string =>

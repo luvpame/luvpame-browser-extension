@@ -14,6 +14,7 @@ import {
   type TranslationMode,
   type TargetLanguage,
   type TranslationUpdate,
+  type SelectionTranslationActivation,
 } from "./shared";
 
 const OWN = "data-luvpame-translation";
@@ -150,6 +151,7 @@ export function createTranslationController({
   let selectionText = "";
   let selectionHost: HTMLElement | undefined;
   let selectionAnchor: { x: number; y: number } | undefined;
+  let selectionActivation: SelectionTranslationActivation = "button";
   let selecting = false;
   let firstPageRequest = true;
   let renderFrame: number | undefined;
@@ -802,7 +804,7 @@ export function createTranslationController({
       '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 8 6 6m-7 0 6-6 2-3M2 5h12M7 2h1m14 20-5-11-5 11m2-4h6"/></svg>';
     button.setAttribute("aria-label", "選択した文章を日本語に翻訳");
     button.addEventListener("mousedown", (event) => event.preventDefault());
-    button.addEventListener("click", () => {
+    const startSelectionTranslation = () => {
       const id = crypto.randomUUID();
       selectionSession = id;
       const panel = doc.createElement("div");
@@ -864,11 +866,13 @@ export function createTranslationController({
             positionSelection();
           }
         });
-    });
+    };
+    button.addEventListener("click", startSelectionTranslation);
     shadow.append(style, button);
     selectionHost = host;
     doc.documentElement.append(host);
     positionSelection();
+    if (selectionActivation === "immediate") startSelectionTranslation();
   };
   const onSelectionChange = () => onSelection();
   const onMouseDown = (event: MouseEvent) => {
@@ -928,6 +932,9 @@ export function createTranslationController({
     setEnabled(value: boolean) {
       enabled = value;
       if (!value) reset();
+    },
+    setSelectionActivation(value: SelectionTranslationActivation) {
+      selectionActivation = value;
     },
     toggle(
       nextMode: TranslationMode = "below",

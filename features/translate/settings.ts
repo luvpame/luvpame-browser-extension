@@ -2,8 +2,10 @@ import { browser } from "wxt/browser";
 import {
   isHeadingPolicy,
   isOllamaModel,
+  isSelectionTranslationActivation,
   isTranslationModel,
   type HeadingPolicy,
+  type SelectionTranslationActivation,
   type TranslationMode,
   type TranslationModel,
   type TranslationProvider,
@@ -63,6 +65,19 @@ export const readTranslationMode = async (): Promise<TranslationMode> => {
 };
 export const saveTranslationMode = (mode: TranslationMode): Promise<void> =>
   browser.storage.local.set({ [TRANSLATION_MODE_KEY]: mode });
+
+export const TRANSLATION_SELECTION_ACTIVATION_KEY = "translationSelectionActivation";
+export const readSelectionTranslationActivation =
+  async (): Promise<SelectionTranslationActivation> => {
+    const stored = await browser.storage.local.get(TRANSLATION_SELECTION_ACTIVATION_KEY);
+    return isSelectionTranslationActivation(stored[TRANSLATION_SELECTION_ACTIVATION_KEY])
+      ? stored[TRANSLATION_SELECTION_ACTIVATION_KEY]
+      : "button";
+  };
+export const saveSelectionTranslationActivation = (
+  activation: SelectionTranslationActivation,
+): Promise<void> =>
+  browser.storage.local.set({ [TRANSLATION_SELECTION_ACTIVATION_KEY]: activation });
 
 export const TRANSLATION_HEADING_POLICY_KEY = "translationHeadingPolicy";
 export const readHeadingPolicy = async (): Promise<HeadingPolicy> => {

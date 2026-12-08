@@ -8,6 +8,8 @@ import {
   saveTranslationMode,
   readHeadingPolicy,
   saveHeadingPolicy,
+  readSelectionTranslationActivation,
+  saveSelectionTranslationActivation,
 } from "./settings";
 import type { HeadingPolicy } from "./shared";
 
@@ -81,6 +83,25 @@ it("saves and reloads each heading policy", async () => {
   await saveHeadingPolicy("original");
   expect(await readHeadingPolicy()).toBe("original");
 });
+it.each([undefined, null, "invalid", "button"])(
+  "defaults invalid or missing selection activation %j to button",
+  async (translationSelectionActivation) => {
+    vi.spyOn(browser.storage.local, "get").mockImplementation(async () => ({
+      translationSelectionActivation,
+    }));
+    expect(await readSelectionTranslationActivation()).toBe("button");
+  },
+);
+it("saves and reloads immediate selection activation", async () => {
+  let stored = {};
+  vi.spyOn(browser.storage.local, "set").mockImplementation(async (value) => {
+    stored = value;
+  });
+  vi.spyOn(browser.storage.local, "get").mockImplementation(async () => stored);
+  await saveSelectionTranslationActivation("immediate");
+  expect(await readSelectionTranslationActivation()).toBe("immediate");
+});
+
 it("rejects an invalid heading policy without saving it", async () => {
   const save = vi.spyOn(browser.storage.local, "set").mockResolvedValue();
   await expect(saveHeadingPolicy("invalid" as HeadingPolicy)).rejects.toThrow(Error);

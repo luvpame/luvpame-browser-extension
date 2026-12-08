@@ -10,6 +10,7 @@ import {
 
 const controller = vi.hoisted(() => ({
   setEnabled: vi.fn(),
+  setSelectionActivation: vi.fn(),
   toggle: vi.fn(() => ({ ok: true, active: true })),
   progress: vi.fn(),
   reset: vi.fn(),
@@ -244,9 +245,22 @@ it("resets on pagehide and removes listeners when invalidated", () => {
   ctx.notifyInvalidated();
   expect(controller.dispose).toHaveBeenCalledTimes(1);
   expect(removeListener).toHaveBeenCalledExactlyOnceWith(listener);
-  expect(removeSettings).toHaveBeenCalledTimes(1);
+  expect(removeSettings).toHaveBeenCalledTimes(2);
   window.dispatchEvent(new Event("pagehide"));
   expect(controller.reset).toHaveBeenCalledTimes(1);
+});
+
+it("applies the selection activation setting and its later changes", async () => {
+  startContentScript();
+  await vi.waitFor(() => expect(controller.setSelectionActivation).toHaveBeenCalledWith("button"));
+  vi.mocked(browser.storage.local.get).mockImplementation(async () => ({
+    translationSelectionActivation: "immediate",
+  }));
+  for (const [changed] of vi.mocked(browser.storage.onChanged.addListener).mock.calls)
+    changed({ translationSelectionActivation: { newValue: "immediate" } }, "local");
+  await vi.waitFor(() =>
+    expect(controller.setSelectionActivation).toHaveBeenLastCalledWith("immediate"),
+  );
 });
 
 it("applies feature changes received before the initial settings finish", async () => {
