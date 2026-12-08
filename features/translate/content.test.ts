@@ -1655,7 +1655,7 @@ it("batches only complete inline units in scoped replacement mode", async () => 
   ]);
 });
 
-it("streams completed numbered lines from a batch before the batch finishes", async () => {
+it("streams completed lines from a batch before the batch finishes", async () => {
   document.body.innerHTML =
     "<article><h1>Article heading</h1><p>Alpha source.</p><p>Beta source.</p></article>";
   let batchRequest: { sessionId: string; requestId: string } | undefined;
@@ -1673,7 +1673,7 @@ it("streams completed numbered lines from a batch before the batch finishes", as
   controller.toggle();
   await tick();
   if (!batchRequest) throw new Error("Batch request missing");
-  const first = "1. アルファ\n";
+  const first = "アルファ\n";
   controller.progress(batchRequest.sessionId, batchRequest.requestId, {
     kind: "text",
     text: first,
@@ -1682,12 +1682,12 @@ it("streams completed numbered lines from a batch before the batch finishes", as
   controller.progress(batchRequest.sessionId, batchRequest.requestId, {
     kind: "append",
     offset: first.length,
-    text: "2. ベ",
+    text: "ベ",
   });
   expect(output()).toEqual(["見出し", "アルファ", ""]);
   controller.progress(batchRequest.sessionId, batchRequest.requestId, {
     kind: "append",
-    offset: first.length + "2. ベ".length,
+    offset: first.length + "ベ".length,
     text: "ータ\n",
   });
   expect(output()).toEqual(["見出し", "アルファ", "ベータ"]);

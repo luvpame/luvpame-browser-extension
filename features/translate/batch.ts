@@ -6,21 +6,20 @@ import type {
 } from "./shared";
 
 const numbers = (text: string): string => (text.match(/\p{N}+(?:[.,]\p{N}+)*/gu) ?? []).join("\0");
-const readLine = (line: string, index: number, source: string): string | undefined => {
-  const match = /^(\d+)\.\s+(.+)$/.exec(line);
-  const text = match?.[2]?.trim();
-  if (!match || match[1] !== String(index + 1) || !text) return;
+const readLine = (line: string, source: string): string | undefined => {
+  const text = line.trim();
+  if (!text) return;
   const sourceNumbers = numbers(source);
   if (sourceNumbers && numbers(text) !== sourceNumbers) return;
   return text;
 };
 const readBatch = (output: string, sources: string[]): string[] | undefined => {
-  const lines = output.split(/\r?\n/);
+  const lines = output.trimEnd().split(/\r?\n/);
   if (lines.length !== sources.length) return;
   const texts: string[] = [];
   for (const [index, line] of lines.entries()) {
     const source = sources[index];
-    const text = source === undefined ? undefined : readLine(line, index, source);
+    const text = source === undefined ? undefined : readLine(line, source);
     if (text === undefined) return;
     texts.push(text);
   }
@@ -33,7 +32,7 @@ export const readBatchProgress = (
   const lines = output.split(/\r?\n/);
   const rows: { index: number; text: string }[] = [];
   for (let index = 0; index < lines.length - 1 && index < sources.length; index += 1) {
-    const text = readLine(lines[index]!, index, sources[index]!);
+    const text = readLine(lines[index]!, sources[index]!);
     if (text === undefined) break;
     rows.push({ index, text });
   }
@@ -58,12 +57,7 @@ export async function translateBatch(
   const { translate } = await import("./engine");
   if (!texts.some((text) => /[\r\n]/.test(text))) {
     try {
-      const result = await translate(
-        texts.map((text, index) => `${index + 1}. ${text}`).join("\n"),
-        target,
-        provider.model,
-        options,
-      );
+      const result = await translate(texts.join("\n"), target, provider.model, options);
       options.signal.throwIfAborted();
       const translated = readBatch(result.text, texts);
       if (translated) return { texts: translated, device: result.device };
