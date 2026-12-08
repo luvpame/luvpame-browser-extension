@@ -1,4 +1,6 @@
 import { registerTranslationBackground } from "../../features/translate/background";
+import { ensureOffscreen } from "../../lib/offscreen";
+import { OFFSCREEN_PREPARE_TRANSLATION } from "../../features/translate/shared";
 
 registerTranslationBackground();
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
@@ -11,6 +13,12 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         translationBackend: "browser",
         translationModel: BENCH_MODEL,
       });
+      await ensureOffscreen();
+      const prepared = await chrome.runtime.sendMessage({
+        type: OFFSCREEN_PREPARE_TRANSLATION,
+        provider: { kind: "browser", model: BENCH_MODEL },
+      });
+      if (!prepared?.ok) throw new Error(prepared?.error ?? "モデルの準備に失敗しました。");
       respond({ ok: true });
     })().catch((error) => respond({ ok: false, error: String(error) }));
     return true;

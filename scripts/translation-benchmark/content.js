@@ -34,8 +34,8 @@ if (new URL(location.href).searchParams.get("variant") === BENCH_VARIANT) {
   const resetOffscreen = async () => {
     const reset = await bounded(
       chrome.runtime.sendMessage({ type: "bench:reset" }),
-      15000,
-      "Background reset did not respond within 15 seconds. Reload the benchmark extension and page.",
+      120000,
+      "Background reset did not respond within 120 seconds. Reload the benchmark extension and page.",
     );
     assert(reset?.ok, reset?.error ?? "Reset failed");
   };
@@ -94,9 +94,9 @@ if (new URL(location.href).searchParams.get("variant") === BENCH_VARIANT) {
     try {
       controller.reset();
       publish({ kind: "resetting" });
+      telemetry.length = 0;
       await resetOffscreen();
       publish({ kind: "warming" });
-      telemetry.length = 0;
       const warmupStart = performance.now();
       const warmup = await bounded(
         chrome.runtime.sendMessage({

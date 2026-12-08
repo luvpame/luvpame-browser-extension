@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,7 +42,6 @@ declare const Bun: {
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const assets = join(root, "scripts/translation-benchmark");
 const outputRoot = resolve(process.env.BENCH_DIRECTORY ?? "/tmp/luvpame-translation-benchmark");
-const baseline = "08a37fc2e0c743ddc1c4a899c69f835cc77b7da0";
 const option = (name: string) => {
   const index = process.argv.indexOf(name);
   if (index < 0) return undefined;
@@ -52,6 +51,7 @@ const option = (name: string) => {
   );
   return process.argv[index + 1];
 };
+const baseline = option("--baseline") ?? "08a37fc2e0c743ddc1c4a899c69f835cc77b7da0";
 const modelName = option("--model") ?? "0.8b";
 assert(modelName === "0.8b" || modelName === "2b", "--model must be 0.8b or 2b");
 const model =
@@ -64,7 +64,7 @@ const origin = "http://127.0.0.1:8817";
 const command = process.argv[2] ?? "build";
 assert(
   ["build", "serve", "selfcheck"].includes(command),
-  "Use: bun scripts/bench-browser-translation.ts [build|serve|selfcheck] [--model 0.8b|2b] [--model-file path] [--candidate-model-file path]",
+  "Use: bun scripts/bench-browser-translation.ts [build|serve|selfcheck] [--model 0.8b|2b] [--model-file path] [--candidate-model-file path] [--baseline git-ref]",
 );
 const modelFiles = {
   baseline: await realpath(model),
@@ -113,6 +113,18 @@ async function buildVariant(variant: "baseline" | "current") {
     variant === "baseline"
       ? execFileSync("git", ["show", `${baseline}:${path}`], { cwd: root, encoding: "utf8" })
       : readFile(join(root, path), "utf8");
+  const hasSource = (path: string) => {
+    if (variant === "current") return existsSync(join(root, path));
+    try {
+      execFileSync("git", ["cat-file", "-e", `${baseline}:${path}`], {
+        cwd: root,
+        stdio: "ignore",
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const sourcePaths = [
     ...[
       "engine",
@@ -124,12 +136,13 @@ async function buildVariant(variant: "baseline" | "current") {
       "settings",
       "ollama",
       "page-bridge",
-      ...(variant === "current" ? ["batch"] : []),
+      "batch",
     ].map((name) => `features/translate/${name}.ts`),
     "features/translate/loading.css",
+    "features/translate/selection.css",
     "entrypoints/offscreen/main.ts",
     ...["features", "offscreen", "copy-protocol", "offscreen-copy"].map((name) => `lib/${name}.ts`),
-  ];
+  ].filter(hasSource);
   const sources = new Map(
     await Promise.all(sourcePaths.map(async (path) => [path, await sourceFor(path)] as const)),
   );
@@ -168,8 +181,8 @@ async function buildVariant(variant: "baseline" | "current") {
               { filter: /^(wxt\/browser|@wllama\/wllama|benchmark-runtime-native)$/ },
               ({ path }) => ({ path, namespace: "benchmark" }),
             );
-            builder.onResolve({ filter: /loading\.css\?inline$/ }, () => ({
-              path: "css",
+            builder.onResolve({ filter: /(?:loading|selection)\.css\?inline$/ }, ({ path }) => ({
+              path,
               namespace: "benchmark",
             }));
             builder.onLoad({ filter: /.*/, namespace: "benchmark" }, async ({ path }) => ({
@@ -178,8 +191,14 @@ async function buildVariant(variant: "baseline" | "current") {
                   ? "export const browser = chrome;"
                   : path === "@wllama/wllama"
                     ? await readFile(join(assets, "runtime.js"), "utf8")
-                    : path === "css"
-                      ? `export default ${JSON.stringify(sources.get("features/translate/loading.css"))};`
+                    : path.endsWith("loading.css?inline") || path.endsWith("selection.css?inline")
+                      ? `export default ${JSON.stringify(
+                          sources.get(
+                            path.endsWith("selection.css?inline")
+                              ? "features/translate/selection.css"
+                              : "features/translate/loading.css",
+                          ),
+                        )};`
                       : runtime.moduleCode,
               loader: "js",
             }));
