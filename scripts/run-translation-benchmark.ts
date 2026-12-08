@@ -24,6 +24,12 @@ const passthrough = ["--model", "--model-file", "--candidate-model-file", "--bas
     return value ? [name, value] : [];
   },
 );
+const sharedProfile = option("--profile");
+const profiles = {
+  baseline: option("--baseline-profile") ?? sharedProfile,
+  current: option("--current-profile") ?? sharedProfile,
+};
+const chromeExecutable = option("--chrome") ?? process.env.BENCH_CHROME;
 const origin = "http://127.0.0.1:8817";
 const bench = join(root, "scripts/bench-browser-translation.ts");
 
@@ -35,6 +41,20 @@ const run = (command: string, args: string[], input?: string) =>
     maxBuffer: 32 * 1024 * 1024,
     timeout: 10 * 60 * 1000,
   });
+
+const waitForCdp = async (port: number, child: ChildProcess) => {
+  const started = Date.now();
+  while (Date.now() - started < 30000) {
+    if (child.exitCode !== null)
+      throw new Error(`Benchmark browser exited with code ${child.exitCode}`);
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/json/version`);
+      if (response.ok) return;
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error("Benchmark browser did not open its CDP port");
+};
 
 const waitForServer = async (child: ChildProcess) => {
   let output = "";
@@ -53,10 +73,19 @@ const waitForServer = async (child: ChildProcess) => {
 };
 
 const agent = (session: string, args: string[], input?: string) => {
-  const raw = run("agent-browser", ["--session", session, ...args, "--json"], input);
-  const parsed = JSON.parse(raw);
-  if (!parsed.success) throw new Error(parsed.error ?? `agent-browser failed: ${raw}`);
-  return parsed.data;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const raw = run("agent-browser", ["--session", session, ...args, "--json"], input);
+      const parsed = JSON.parse(raw);
+      if (!parsed.success) throw new Error(parsed.error ?? `agent-browser failed: ${raw}`);
+      return parsed.data;
+    } catch (error) {
+      lastError = error;
+      if (!String(error).includes("outcome_unknown")) throw error;
+    }
+  }
+  throw lastError;
 };
 
 const close = (session: string) => {
@@ -107,6 +136,7 @@ const server = spawn("bun", [bench, "serve", ...passthrough], {
   stdio: ["ignore", "pipe", "pipe"],
 });
 const sessions: string[] = [];
+const browsers: ChildProcess[] = [];
 const rows: Row[] = [];
 try {
   await waitForServer(server);
@@ -114,13 +144,38 @@ try {
     const session = `${sessionPrefix}-${variant}`;
     sessions.push(session);
     close(session);
-    agent(session, [
-      "--webgpu",
-      "--extension",
-      join(outputRoot, variant),
-      "open",
-      `${origin}/?variant=${variant}`,
-    ]);
+    const extension = join(outputRoot, variant);
+    if (chromeExecutable) {
+      const profile = profiles[variant];
+      assert(profile, "--chrome requires --profile, --baseline-profile, or --current-profile");
+      const port = 19333 + (process.pid % 1000) * 2 + (variant === "current" ? 1 : 0);
+      const browser = spawn(
+        chromeExecutable,
+        [
+          `--remote-debugging-port=${port}`,
+          `--user-data-dir=${profile}`,
+          "--no-first-run",
+          "--no-default-browser-check",
+          "--enable-unsafe-webgpu",
+          `--load-extension=${extension}`,
+          `--disable-extensions-except=${extension}`,
+          `${origin}/?variant=${variant}`,
+        ],
+        { stdio: "ignore" },
+      );
+      browsers.push(browser);
+      await waitForCdp(port, browser);
+      agent(session, ["connect", String(port)]);
+    } else {
+      agent(session, [
+        "--webgpu",
+        ...(profiles[variant] ? ["--profile", profiles[variant]!] : []),
+        "--extension",
+        extension,
+        "open",
+        `${origin}/?variant=${variant}`,
+      ]);
+    }
   }
   for (let iteration = 0; iteration < runs; iteration++) {
     const order: ("baseline" | "current")[] =
@@ -130,9 +185,15 @@ try {
       const data = agent(session, ["eval", "--stdin"], measurementScript);
       const result = data.result as Measurement;
       assert.equal(result.errors, 0, `${variant} reported native completion errors`);
-      assert.equal(result.device, "gpu", `${variant} did not use the GPU`);
+      assert(
+        result.device === "gpu" || result.device === "chrome",
+        `${variant} did not use the GPU or Chromium native translation`,
+      );
       assert.equal(result.logicalCount, result.expectedRequests, `${variant} skipped work`);
-      assert(result.completions >= result.requests, `${variant} reused cached inference`);
+      assert(
+        result.device === "chrome" || result.completions >= result.requests,
+        `${variant} reused cached inference`,
+      );
       rows.push({ iteration, variant, ...result });
       console.log(
         `${iteration + 1}/${runs} ${variant}: elapsed=${result.elapsedMs.toFixed(1)}ms first=${result.firstDomMs.toFixed(1)}ms work=${result.logicalCount}/${result.expectedRequests} errors=${result.errors}`,
@@ -141,6 +202,7 @@ try {
   }
 } finally {
   for (const session of sessions) close(session);
+  for (const browser of browsers) browser.kill();
   server.kill();
 }
 

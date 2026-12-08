@@ -8,6 +8,7 @@ if (new URL(location.href).searchParams.get("variant") === BENCH_VARIANT) {
   const requests = [];
   const updates = [];
   const telemetry = [];
+  let warmupResult;
   let start;
   let active = false;
   let firstDomMs;
@@ -110,20 +111,28 @@ if (new URL(location.href).searchParams.get("variant") === BENCH_VARIANT) {
         600000,
         "Warmup translation timed out after 10 minutes",
       );
+      warmupResult = warmup;
       assert(warmup?.ok, warmup?.error ?? "Warmup failed");
-      assert(warmup.device === "gpu", "Warmup did not use the GPU");
-      while (!telemetry.some((entry) => entry.kind === "completion-done")) {
-        assert(performance.now() - warmupStart < 600000, "Warmup telemetry timed out");
-        await new Promise((resolve) => setTimeout(resolve, 10));
+      const chromiumNative = warmup.provider === "chrome";
+      assert(
+        warmup.device === "gpu" || chromiumNative,
+        "Warmup did not use the GPU or Chromium native translation",
+      );
+      if (!chromiumNative) {
+        while (!telemetry.some((entry) => entry.kind === "completion-done")) {
+          assert(performance.now() - warmupStart < 600000, "Warmup telemetry timed out");
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
       }
       const preparationMs = performance.now() - warmupStart;
       const setupTelemetry = telemetry.splice(0);
       assert(
-        setupTelemetry.some(
-          (entry) =>
-            entry.kind === "native-log" &&
-            entry.args.some((message) => /offloaded [1-9]\d*\/\d+ layers to GPU/i.test(message)),
-        ),
+        chromiumNative ||
+          setupTelemetry.some(
+            (entry) =>
+              entry.kind === "native-log" &&
+              entry.args.some((message) => /offloaded [1-9]\d*\/\d+ layers to GPU/i.test(message)),
+          ),
         "Native logs did not confirm positive GPU layer offloading",
       );
       const paragraphs = [...document.querySelectorAll("#fixture p")];
@@ -168,11 +177,12 @@ if (new URL(location.href).searchParams.get("variant") === BENCH_VARIANT) {
           if (
             domDoneMs !== undefined &&
             requests.every((request) => request.result?.ok) &&
-            telemetry.filter((entry) => entry.kind === "completion-done").length >=
-              requests.length &&
-            telemetry.filter(
-              (entry) => entry.kind === "completion-done" || entry.kind === "completion-error",
-            ).length >= telemetry.filter((entry) => entry.kind === "completion-start").length
+            (chromiumNative ||
+              (telemetry.filter((entry) => entry.kind === "completion-done").length >=
+                requests.length &&
+                telemetry.filter(
+                  (entry) => entry.kind === "completion-done" || entry.kind === "completion-error",
+                ).length >= telemetry.filter((entry) => entry.kind === "completion-start").length))
           ) {
             clearInterval(timer);
             resolve();
@@ -216,27 +226,29 @@ if (new URL(location.href).searchParams.get("variant") === BENCH_VARIANT) {
         "A translation has no Japanese text",
       );
       const completions = telemetry.filter((entry) => entry.kind === "completion-done");
-      assert(
-        completions.length >= requests.length,
-        "A request hit a cache or missed native completion telemetry",
-      );
-      assert(
-        completions.every((entry) => entry.finishReason === "stop"),
-        "A native completion did not finish normally",
-      );
-      assert(
-        completions.every((entry) => entry.usage && entry.timings),
-        "A native completion omitted usage or timings",
-      );
-      assert(
-        completions.every(
-          (entry) =>
-            entry.timings.cache_n === 0 &&
-            entry.usage.prompt_tokens_details?.cached_tokens === 0 &&
-            entry.usage.completion_tokens > 0,
-        ),
-        "A native completion reused cached tokens or generated no tokens",
-      );
+      if (!chromiumNative) {
+        assert(
+          completions.length >= requests.length,
+          "A request hit a cache or missed native completion telemetry",
+        );
+        assert(
+          completions.every((entry) => entry.finishReason === "stop"),
+          "A native completion did not finish normally",
+        );
+        assert(
+          completions.every((entry) => entry.usage && entry.timings),
+          "A native completion omitted usage or timings",
+        );
+        assert(
+          completions.every(
+            (entry) =>
+              entry.timings.cache_n === 0 &&
+              entry.usage.prompt_tokens_details?.cached_tokens === 0 &&
+              entry.usage.completion_tokens > 0,
+          ),
+          "A native completion reused cached tokens or generated no tokens",
+        );
+      }
       const result = {
         ...identity,
         ok: true,
@@ -256,7 +268,7 @@ if (new URL(location.href).searchParams.get("variant") === BENCH_VARIANT) {
         setupTelemetry,
         expectedRequests,
         logicalCount,
-        device: warmup.device,
+        device: chromiumNative ? "chrome" : warmup.device,
         userAgent: navigator.userAgent,
         hardwareConcurrency: navigator.hardwareConcurrency,
       };
@@ -274,7 +286,7 @@ if (new URL(location.href).searchParams.get("variant") === BENCH_VARIANT) {
       } catch (cleanupError) {
         failure += `; Offscreen cleanup failed: ${cleanupError}`;
       }
-      const result = { ...identity, ok: false, error: failure };
+      const result = { ...identity, ok: false, error: failure, warmupResult, requests, telemetry };
       try {
         await saveResult(result);
       } catch (saveError) {
