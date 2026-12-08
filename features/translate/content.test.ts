@@ -366,14 +366,17 @@ describe("ページ翻訳", () => {
     expect(indicator?.getAttribute("role")).toBe("status");
     expect(indicator?.getAttribute("aria-label")).toBe("翻訳中");
     expect(indicator?.textContent).toBe("");
+    expect(shadow?.querySelector(".skeleton")).not.toBeNull();
     controller.progress(sessionId, requestId, {
       kind: "status",
       message: "準備中",
     });
     expect(output()).toEqual([""]);
+    expect(shadow?.querySelector(".skeleton")).not.toBeNull();
     controller.progress(sessionId, requestId, { kind: "text", text: "途中の訳" });
     controller.progress(sessionId, requestId, { kind: "status", message: "表示しない" });
     expect(output()).toEqual(["途中の訳"]);
+    expect(shadow?.querySelector(".skeleton")).toBeNull();
     expect(shadow?.querySelector(".translation-indicator")).toBe(indicator);
     resolve?.(response);
     await tick();
@@ -851,15 +854,18 @@ describe("選択翻訳", () => {
     expect(panel?.getAttribute("aria-busy")).toBe("true");
     expect(panel?.querySelector('[role="status"]')?.textContent).toBe("");
     expect(panel?.querySelector('[role="status"]')?.getAttribute("aria-label")).toBe("翻訳中");
+    expect(panel?.querySelector(".skeleton")).not.toBeNull();
     controller.progress(sessionId, requestId, {
       kind: "status",
       message: "準備中",
     });
     expect(panel?.querySelector('[role="status"]')?.textContent).toBe("");
+    expect(panel?.querySelector(".skeleton")).not.toBeNull();
     controller.progress(sessionId, requestId, { kind: "text", text: "選択の途中訳" });
     controller.progress(sessionId, requestId, { kind: "status", message: "上書きしない" });
     controller.progress(sessionId, "old-request", { kind: "text", text: "古い要求" });
     expect(panel?.querySelector('[role="status"]')?.textContent).toBe("選択の途中訳");
+    expect(panel?.querySelector(".skeleton")).toBeNull();
     expect(panel?.querySelector(".translation-indicator")).toBe(indicator);
     finish?.(response);
     await tick();

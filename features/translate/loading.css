@@ -1,77 +1,119 @@
 .translation-indicator {
   display: none;
-  position: relative;
-  width: 22px;
-  height: 22px;
-  margin-inline-end: 8px;
-  background: radial-gradient(circle, currentColor 0 1.5px, transparent 2px);
-  border-radius: 50%;
-  vertical-align: middle;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-.translation-indicator::before,
-.translation-indicator::after {
+:host([aria-busy="true"]) .translation-indicator,
+[aria-busy="true"] > .translation-indicator {
+  display: block;
+}
+
+.translation-card {
+  box-sizing: border-box;
+  padding: 0.62em 0.9em;
+  border: 1px solid transparent;
+  border-radius: 15px;
+  background:
+    linear-gradient(125deg, rgb(255 255 255 / 0.16), transparent 42%) padding-box,
+    linear-gradient(
+        135deg,
+        color-mix(in oklab, currentColor 6%, transparent),
+        color-mix(in oklab, currentColor 2%, transparent)
+      )
+      padding-box,
+    linear-gradient(
+        135deg,
+        rgb(255 255 255 / 0.44),
+        color-mix(in oklab, currentColor 17%, transparent) 48%,
+        rgb(255 255 255 / 0.13)
+      )
+      border-box;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.18),
+    0 8px 22px rgb(0 0 0 / 0.05);
+  backdrop-filter: blur(6px) saturate(145%);
+}
+
+.skeleton {
+  display: none;
+  grid-auto-rows: 0.72em;
+  row-gap: calc(1lh - 0.72em);
+  padding-block: calc((1lh - 0.72em) / 2);
+  user-select: none;
+}
+
+:host([aria-busy="true"]) .skeleton,
+[aria-busy="true"] .skeleton {
+  display: grid;
+}
+
+.skeleton > span {
+  display: block;
+  position: relative;
+  border-radius: 999px;
+  background: color-mix(in oklab, currentColor 9%, transparent);
+  overflow: hidden;
+}
+
+.skeleton > span:nth-child(1) {
+  width: 100%;
+}
+
+.skeleton > span:nth-child(2) {
+  width: 84%;
+}
+
+.skeleton > span:nth-child(3) {
+  width: 62%;
+}
+
+.skeleton > span::after {
   content: "";
   position: absolute;
-  box-sizing: border-box;
-  border-radius: inherit;
-  border: 1.5px solid color-mix(in srgb, currentColor 15%, transparent);
-}
-
-.translation-indicator::before {
   inset: 0;
-  border-top-color: currentColor;
-  border-right-color: color-mix(in srgb, currentColor 55%, transparent);
+  border-radius: inherit;
+  background: linear-gradient(
+    105deg,
+    transparent 20%,
+    color-mix(in oklab, currentColor 20%, transparent) 48%,
+    transparent 72%
+  );
+  transform: translateX(-110%);
 }
 
-.translation-indicator::after {
-  inset: 5px;
-  border-bottom-color: currentColor;
-  transform: rotate(35deg);
-  opacity: 0.85;
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton > span::after {
+    animation: skeleton-sweep 1450ms linear infinite;
+  }
 }
 
-:host([aria-busy="true"]) > .translation-indicator,
-[aria-busy="true"] > .translation-indicator {
-  display: inline-block;
-}
-
-:host([aria-busy="true"]) > .translation-indicator::before,
-[aria-busy="true"] > .translation-indicator::before {
-  animation: translation-orbit 1200ms linear infinite;
-}
-
-:host([aria-busy="true"]) > .translation-indicator::after,
-[aria-busy="true"] > .translation-indicator::after {
-  animation: translation-inner-orbit 1800ms linear infinite;
-}
-
-@keyframes translation-orbit {
+@keyframes skeleton-sweep {
   to {
-    transform: rotate(360deg);
+    transform: translateX(110%);
   }
 }
 
-@keyframes translation-inner-orbit {
-  0% {
-    opacity: 0.85;
-    transform: rotate(35deg) scale(1);
+@media (forced-colors: active) {
+  .translation-card {
+    border-color: CanvasText;
+    background: Canvas;
+    box-shadow: none;
+    backdrop-filter: none;
   }
-  50% {
-    opacity: 0.6;
-    transform: rotate(-145deg) scale(0.88);
-  }
-  100% {
-    opacity: 0.85;
-    transform: rotate(-325deg) scale(1);
-  }
-}
 
-@media (prefers-reduced-motion: reduce) {
-  :host([aria-busy="true"]) > .translation-indicator::before,
-  :host([aria-busy="true"]) > .translation-indicator::after,
-  [aria-busy="true"] > .translation-indicator::before,
-  [aria-busy="true"] > .translation-indicator::after {
-    animation: none;
+  .skeleton > span {
+    background: GrayText;
+  }
+
+  .skeleton > span::after {
+    display: none;
   }
 }

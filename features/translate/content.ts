@@ -262,12 +262,19 @@ export function createTranslationController({
     if (!current()) return undefined;
     return parts.map((part) => part.text).join("\n");
   };
+  const createSkeleton = (lines: number) => {
+    const skeleton = doc.createElement("span");
+    skeleton.className = "skeleton";
+    skeleton.setAttribute("aria-hidden", "true");
+    for (let index = 0; index < lines; index += 1) skeleton.append(doc.createElement("span"));
+    return skeleton;
+  };
   const createOutput = (element: Element) => {
     const host = doc.createElement("div");
     host.setAttribute(OWN, "");
     host.setAttribute("aria-busy", "true");
     host.style.cssText =
-      "all:initial;display:block;box-sizing:border-box;color:inherit;margin:0.35em 0 0.75em;padding:8px 12px;background:color-mix(in srgb,currentColor 4%,transparent);border-inline-start:1px solid color-mix(in srgb,currentColor 22%,transparent);";
+      "all:initial;display:block;box-sizing:border-box;color:inherit;margin:0.35em 0 0.75em;";
     const original = win.getComputedStyle(element);
     for (const property of [
       "font-family",
@@ -287,11 +294,15 @@ export function createTranslationController({
     indicator.className = "translation-indicator";
     indicator.setAttribute("role", "status");
     indicator.setAttribute("aria-label", "翻訳中");
+    const card = doc.createElement("div");
+    card.className = "translation-card";
     const output = doc.createElement("div");
     output.setAttribute("data-translation-text", "");
     output.lang = "ja";
-    output.style.cssText = "display:inline;white-space:pre-wrap;overflow-wrap:anywhere;";
-    shadow.append(style, indicator, output);
+    output.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;";
+    output.append(createSkeleton(2));
+    card.append(output);
+    shadow.append(style, indicator, card);
     return { host, output };
   };
   const placeOutput = (element: Element, host: HTMLElement) => {
@@ -820,6 +831,7 @@ export function createTranslationController({
       output.lang = "ja";
       output.setAttribute("role", "status");
       output.setAttribute("aria-label", "翻訳中");
+      output.append(createSkeleton(3));
       const indicator = doc.createElement("span");
       indicator.className = "translation-indicator";
       indicator.setAttribute("aria-hidden", "true");
