@@ -15,7 +15,12 @@ import type {
   TranslationPreparationState,
 } from "./shared";
 import { translationPrompt, TRANSLATION_STOP } from "./prompt";
-import { scheduleTranslation, translationCache, translationCacheKey } from "./scheduler";
+import {
+  notifyTranslationReady,
+  scheduleTranslation,
+  translationCache,
+  translationCacheKey,
+} from "./scheduler";
 
 type LoadedModel = { runtime: Wllama; model: TranslationModel; device: TranslationDevice };
 
@@ -130,6 +135,7 @@ async function loadModel(
         options.signal.throwIfAborted();
         const loadedDevice = offloadedDevice ?? nativeDevice ?? device;
         loadedModel = { runtime, model, device: loadedDevice };
+        notifyTranslationReady();
         return loadedModel;
       } catch (error) {
         await runtime.exit();

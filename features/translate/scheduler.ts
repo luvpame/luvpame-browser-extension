@@ -16,11 +16,11 @@ type Job = Resource & {
 };
 const pending: Job[] = [];
 let active = 0;
+let activeGroup: string | undefined;
 let sequence = 0;
 const priorities = { selection: 0, page: 1 };
 
 function drain() {
-  if (active) return;
   const now = Date.now();
   const aged = (job: Job) => now - job.queuedAt >= 15_000;
   const rank = (job: Job) => job.rank?.() ?? 0;
@@ -34,11 +34,12 @@ function drain() {
       a.order - b.order,
   );
   const first = pending[0];
-  if (!first) return;
-  const capacity = first.capacity();
-  const wave: Job[] = [];
+  if (!first || (active && first.group !== activeGroup)) return;
+  const available = first.capacity() - active;
+  if (available <= 0) return;
+  const batch: Job[] = [];
   let pair: Job | undefined;
-  while (wave.length < capacity && pending[0]?.group === first.group) {
+  while (batch.length < available && pending[0]?.group === first.group) {
     let index = 0;
     const head = pending[0];
     if (!pair || !sameBand(pair, head)) {
@@ -59,17 +60,19 @@ function drain() {
       }
     }
     const [next] = pending.splice(index, 1);
-    if (next) wave.push(next);
+    if (next) batch.push(next);
   }
-  active = wave.length;
-  for (const job of wave) {
+  activeGroup = first.group;
+  active += batch.length;
+  for (const job of batch) {
     void job.run().finally(() => {
       active -= 1;
+      if (!active) activeGroup = undefined;
       notifyTranslationReady();
     });
   }
 }
-const notifyTranslationReady = () => queueMicrotask(drain);
+export const notifyTranslationReady = () => queueMicrotask(drain);
 
 export function scheduleTranslation<T>(
   options: TranslationOptions,

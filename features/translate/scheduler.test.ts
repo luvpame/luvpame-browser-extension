@@ -73,7 +73,7 @@ it.each([
 
 it.each([
   {
-    name: "rereads queued viewport distances before the next wave",
+    name: "rereads queued viewport distances before a slot refills",
     initial: [0, 10, 20],
     updated: [0, 20, 0],
     order: [0, 2, 1],
@@ -158,44 +158,40 @@ it.each([
   },
 );
 
-it("waits for an aborted active job to finish before starting another wave", async () => {
+it("waits for an aborted active job to settle before reusing its slot", async () => {
   const started: string[] = [];
+  const finish = new Map<string, () => void>();
+  const resource = { group: "gpu", capacity: () => 2 };
+  const enqueue = (name: string, signal = new AbortController().signal) =>
+    scheduleTranslation(
+      { signal, onProgress: vi.fn() },
+      async () => {
+        started.push(name);
+        await new Promise<void>((resolve) => finish.set(name, resolve));
+      },
+      resource,
+    );
   const controller = new AbortController();
-  let finish = () => {};
-  const resource = { group: "gpu", capacity: () => 2, size: 100 };
-  const active = scheduleTranslation(
-    { signal: controller.signal, onProgress: vi.fn() },
-    async () => {
-      started.push("active");
-      await new Promise<void>((resolve) => {
-        finish = resolve;
-      });
-    },
-    resource,
-  );
-  await vi.waitFor(() => expect(started).toEqual(["active"]));
-  const queued = scheduleTranslation(
-    { signal: new AbortController().signal, onProgress: vi.fn() },
-    async () => {
-      started.push("queued");
-    },
-    resource,
-  );
+  const active = enqueue("active", controller.signal);
+  const other = enqueue("other");
+  await vi.waitFor(() => expect(started).toEqual(["active", "other"]));
   const rejected = expect(active).rejects.toMatchObject({ name: "AbortError" });
   controller.abort();
   await rejected;
+  const replacement = enqueue("replacement");
   await new Promise<void>((resolve) => queueMicrotask(resolve));
-  expect(started).toEqual(["active"]);
-  finish();
-  await queued;
-  expect(started).toEqual(["active", "queued"]);
+  expect(started).toEqual(["active", "other"]);
+  finish.get("active")?.();
+  await vi.waitFor(() => expect(started).toEqual(["active", "other", "replacement"]));
+  finish.get("other")?.();
+  finish.get("replacement")?.();
+  await Promise.all([other, replacement]);
 });
 
-it("waits for the whole wave before running a queued selection ahead of page work", async () => {
+it("refills a free slot in priority order without waiting for the other active job", async () => {
   const started: string[] = [];
   const finish = new Map<string, () => void>();
-  const capacity = vi.fn(() => 2);
-  const resource = { group: "gpu", capacity };
+  const resource = { group: "gpu", capacity: () => 2 };
   const enqueue = (name: string, priority: "page" | "selection" = "page") =>
     scheduleTranslation(
       { signal: new AbortController().signal, onProgress: vi.fn(), priority },
@@ -209,21 +205,69 @@ it("waits for the whole wave before running a queued selection ahead of page wor
   const second = enqueue("second");
   await vi.waitFor(() => expect(started).toEqual(["first", "second"]));
   const page = enqueue("page");
-  finish.get("first")?.();
-  await first;
-  await new Promise<void>((resolve) => queueMicrotask(resolve));
-  expect(started).toEqual(["first", "second"]);
-  expect(capacity).toHaveBeenCalledTimes(1);
   const selection = enqueue("selection", "selection");
+  finish.get("first")?.();
+  await vi.waitFor(() => expect(started).toEqual(["first", "second", "selection"]));
+  expect(finish.has("page")).toBe(false);
   finish.get("second")?.();
   await vi.waitFor(() => expect(started).toEqual(["first", "second", "selection", "page"]));
-  expect(capacity).toHaveBeenCalledTimes(2);
   finish.get("selection")?.();
   finish.get("page")?.();
   await Promise.all([first, second, page, selection]);
 });
 
-it("removes an aborted queued model so the next GPU wave can fill both slots", async () => {
+it("consults current capacity when refilling freed slots", async () => {
+  const started: string[] = [];
+  const finish = new Map<string, () => void>();
+  let slots = 2;
+  const resource = { group: "gpu", capacity: () => slots };
+  const enqueue = (name: string) =>
+    scheduleTranslation(
+      { signal: new AbortController().signal, onProgress: vi.fn() },
+      async () => {
+        started.push(name);
+        await new Promise<void>((resolve) => finish.set(name, resolve));
+      },
+      resource,
+    );
+  const first = enqueue("first");
+  const second = enqueue("second");
+  await vi.waitFor(() => expect(started).toEqual(["first", "second"]));
+  const third = enqueue("third");
+  const fourth = enqueue("fourth");
+  slots = 3;
+  finish.get("first")?.();
+  await vi.waitFor(() => expect(started).toEqual(["first", "second", "third", "fourth"]));
+  finish.get("second")?.();
+  finish.get("third")?.();
+  finish.get("fourth")?.();
+  await Promise.all([first, second, third, fourth]);
+});
+
+it("does not overlap resource groups even when a slot is free", async () => {
+  const started: string[] = [];
+  const finish = new Map<string, () => void>();
+  const enqueue = (name: string, group: string, capacity: number) =>
+    scheduleTranslation(
+      { signal: new AbortController().signal, onProgress: vi.fn() },
+      async () => {
+        started.push(name);
+        await new Promise<void>((resolve) => finish.set(name, resolve));
+      },
+      { group, capacity: () => capacity },
+    );
+  const gpu = enqueue("gpu", "gpu", 2);
+  await vi.waitFor(() => expect(started).toEqual(["gpu"]));
+  const other = enqueue("other", "other", 1);
+  await new Promise<void>((resolve) => queueMicrotask(resolve));
+  expect(started).toEqual(["gpu"]);
+  finish.get("gpu")?.();
+  await vi.waitFor(() => expect(started).toEqual(["gpu", "other"]));
+  finish.get("other")?.();
+  await Promise.all([gpu, other]);
+});
+
+it("removes an aborted queued model so a freed GPU slot can refill", async () => {
   const started: string[] = [];
   const finish = new Map<string, () => void>();
   const resource = { group: "gpu", capacity: () => 2 };
@@ -240,6 +284,7 @@ it("removes an aborted queued model so the next GPU wave can fill both slots", a
   const active = enqueue("active");
   await vi.waitFor(() => expect(started).toEqual(["active"]));
   const first = enqueue("first");
+  await vi.waitFor(() => expect(started).toEqual(["active", "first"]));
   const controller = new AbortController();
   const cancelledRun = vi.fn();
   const cancelled = scheduleTranslation({ ...options, signal: controller.signal }, cancelledRun, {

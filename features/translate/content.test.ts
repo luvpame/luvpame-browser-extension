@@ -1104,7 +1104,7 @@ it("rechecks the viewport before filling each free paragraph slot", async () => 
   await tick();
 });
 
-it("keeps two GPU chunks per warm wave despite delayed messaging without exceeding two inferences", async () => {
+it("keeps two warm GPU chunks in flight despite delayed messaging", async () => {
   vi.useFakeTimers();
   try {
     document.body.innerHTML = Array.from(
@@ -1112,16 +1112,12 @@ it("keeps two GPU chunks per warm wave despite delayed messaging without exceedi
       (_, index) => `<p>Paragraph ${index}.</p>`,
     ).join("");
     const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-    const waves: number[] = [];
     let warm = false;
     let active = 0;
     let peak = 0;
     const resource = {
       group: "gpu",
-      capacity: () => {
-        waves.push(0);
-        return warm ? 2 : 1;
-      },
+      capacity: () => (warm ? 2 : 1),
     };
     const controller = mount(async (message) => {
       if (!isTranslationRequest(message)) return undefined;
@@ -1129,7 +1125,6 @@ it("keeps two GPU chunks per warm wave despite delayed messaging without exceedi
       const result = await scheduleTranslation(
         { signal: new AbortController().signal, onProgress: vi.fn() },
         async () => {
-          waves[waves.length - 1] = (waves[waves.length - 1] ?? 0) + 1;
           warm = true;
           active += 1;
           peak = Math.max(peak, active);
@@ -1144,7 +1139,6 @@ it("keeps two GPU chunks per warm wave despite delayed messaging without exceedi
     });
     controller.toggle();
     await vi.runAllTimersAsync();
-    expect(waves).toEqual([1, 2, 2, 2, 2, 2, 1]);
     expect(peak).toBe(2);
     expect(active).toBe(0);
     expect(output()).toEqual(Array.from({ length: 12 }, (_, index) => `Paragraph ${index}.`));

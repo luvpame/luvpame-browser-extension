@@ -522,7 +522,7 @@ it("retries the same source after a failed or aborted completion", async () => {
   expect(mocks.complete).toHaveBeenCalledTimes(4);
 });
 
-it("starts one cold GPU chunk, then drains whole two-chunk waves before switching", async () => {
+it("starts one cold GPU chunk, then continuously refills two slots before switching", async () => {
   const { translate } = await import("./engine");
   const finish: (() => void)[] = [];
   let active = 0;
@@ -540,26 +540,27 @@ it("starts one cold GPU chunk, then drains whole two-chunk waves before switchin
     expect(active).toBe(0);
   });
   const tasks = [
-    translate("first", "ja", "2b", options()),
-    translate("second", "ja", "2b", options()),
-    translate("third", "ja", "2b", options()),
-    translate("fourth", "ja", "2b", options()),
+    translate("chunk-a", "ja", "2b", options()),
+    translate("chunk-b", "ja", "2b", options()),
+    translate("chunk-c", "ja", "2b", options()),
+    translate("chunk-d", "ja", "2b", options()),
     translate("other model", "ja", "0.8b", options()),
   ];
-  await vi.waitFor(() => expect(finish).toHaveLength(1));
+  await vi.waitFor(() => expect(finish).toHaveLength(2));
   expect(mocks.load).toHaveBeenCalledTimes(1);
-  expect(active).toBe(1);
+  expect(active).toBe(2);
   finish[0]?.();
   await vi.waitFor(() => expect(finish).toHaveLength(3));
   expect(active).toBe(2);
   finish[1]?.();
-  await tasks[1];
-  await new Promise<void>((resolve) => queueMicrotask(resolve));
-  expect(finish).toHaveLength(3);
-  expect(active).toBe(1);
+  await vi.waitFor(() => expect(finish).toHaveLength(4));
+  expect(active).toBe(2);
   expect(mocks.exit).not.toHaveBeenCalled();
   finish[2]?.();
-  await vi.waitFor(() => expect(finish).toHaveLength(4));
+  await tasks[2];
+  await new Promise<void>((resolve) => queueMicrotask(resolve));
+  expect(finish).toHaveLength(4);
+  expect(active).toBe(1);
   expect(mocks.exit).not.toHaveBeenCalled();
   finish[3]?.();
   await vi.waitFor(() => expect(finish).toHaveLength(5));
