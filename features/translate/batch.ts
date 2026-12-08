@@ -15,7 +15,8 @@ const readBatch = (output: string, sources: string[]): string[] | undefined => {
     const text = match?.[2]?.trim();
     const source = sources[index];
     if (!match || match[1] !== String(index + 1) || !text || source === undefined) return;
-    if (numbers(text) !== numbers(source)) return;
+    const sourceNumbers = numbers(source);
+    if (sourceNumbers && numbers(text) !== sourceNumbers) return;
     texts.push(text);
   }
   return texts;

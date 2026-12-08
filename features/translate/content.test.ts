@@ -18,8 +18,25 @@ const output = () =>
     (host) => host.shadowRoot?.querySelector("[data-translation-text]")?.textContent ?? "",
   );
 const success = (text = "日本語の訳") => ({ ok: true, text, device: "gpu" });
+const single = (text: string) => expect.objectContaining({ type: TRANSLATE, text });
+const batch = (texts: string[]) => expect.objectContaining({ type: TRANSLATE_BATCH, texts });
 function mount(send: (message: unknown) => Promise<unknown>) {
-  const controller = createTranslationController({ send });
+  const controller = createTranslationController({
+    send: async (message) => {
+      const result = await send(message);
+      if (
+        isTranslationBatchRequest(message) &&
+        typeof result === "object" &&
+        result !== null &&
+        "ok" in result &&
+        result.ok === true &&
+        "text" in result &&
+        !("texts" in result)
+      )
+        return { ...result, texts: message.texts.map(() => result.text) };
+      return result;
+    },
+  });
   controllers.push(controller);
   controller.setEnabled(true);
   return controller;
@@ -65,11 +82,10 @@ describe("ページ翻訳", () => {
     const controller = mount(send);
     controller.toggle();
     await tick();
-    expect(send.mock.calls.map(([message]) => message)).toEqual(
-      ["Article title.", "Article paragraph.", "Article item.", "Visible explanation."].map(
-        (text) => expect.objectContaining({ type: TRANSLATE, text }),
-      ),
-    );
+    expect(send.mock.calls.map(([message]) => message)).toEqual([
+      single("Article title."),
+      batch(["Article paragraph.", "Article item.", "Visible explanation."]),
+    ]);
     expect(figure.outerHTML).toBe(figureHTML);
     expect(diagram.outerHTML).toBe(diagramHTML);
     expect(output()).toHaveLength(4);
@@ -87,11 +103,10 @@ describe("ページ翻訳", () => {
     const send = vi.fn(async (_message: unknown) => success());
     mount(send).toggle();
     await tick();
-    expect(send.mock.calls.map(([message]) => message)).toEqual(
-      ["Visible outer.", "Nested leaf text.", "Inline visible."].map((text) =>
-        expect.objectContaining({ type: TRANSLATE, text }),
-      ),
-    );
+    expect(send.mock.calls.map(([message]) => message)).toEqual([
+      single("Visible outer."),
+      batch(["Nested leaf text.", "Inline visible."]),
+    ]);
   });
 
   it("複数の記事と動的な本文追加を扱い、articleBodyが現れたら対象を切り替える", async () => {
@@ -141,14 +156,10 @@ describe("ページ翻訳", () => {
     const send = vi.fn(async (_message: unknown) => success());
     mount(send).toggle();
     await tick();
-    expect(send.mock.calls.map(([message]) => message)).toEqual(
-      [
-        "First body paragraph.",
-        "Second body paragraph.",
-        "Third body paragraph.",
-        "Author biography.",
-      ].map((text) => expect.objectContaining({ type: TRANSLATE, text })),
-    );
+    expect(send.mock.calls.map(([message]) => message)).toEqual([
+      single("First body paragraph."),
+      batch(["Second body paragraph.", "Third body paragraph.", "Author biography."]),
+    ]);
   });
 
   it("GitHubのリポジトリトップではファイル一覧ではなくREADMEを翻訳する", async () => {
@@ -229,7 +240,7 @@ describe("ページ翻訳", () => {
     expect(document.querySelectorAll("td > [data-luvpame-translation]")).toHaveLength(2);
     expect(document.querySelectorAll("li > [data-luvpame-translation]")).toHaveLength(1);
     expect(output()).toEqual(["日本語の訳", "日本語の訳", "日本語の訳"]);
-    expect(send).toHaveBeenCalledTimes(3);
+    expect(send).toHaveBeenCalledTimes(2);
     controller.toggle();
     expect(document.body.innerHTML).toBe(original);
   });
@@ -392,7 +403,8 @@ describe("ページ翻訳", () => {
     let sessionId = "";
     let requestId = "";
     const controller = mount((message) => {
-      if (!isTranslationRequest(message)) return Promise.resolve(undefined);
+      if (!isTranslationRequest(message) && !isTranslationBatchRequest(message))
+        return Promise.resolve(undefined);
       sessionId = message.sessionId;
       if (!requestId) requestId = message.requestId;
       return new Promise((resolve) => pending.push(resolve));
@@ -417,10 +429,7 @@ describe("ページ翻訳", () => {
       "true",
       "true",
     ]);
-    pending[1]!(success("次の訳"));
-    pending[2]!(success("3番目の訳"));
-    pending[3]!(success("4番目の訳"));
-    pending[4]!(success("最後の訳"));
+    pending[1]!(success("残りの訳"));
     await tick();
     expect(hosts.map((host) => host.getAttribute("aria-busy"))).toEqual([
       "false",
@@ -498,11 +507,11 @@ describe("原文を置き換えるページ翻訳", () => {
     expect(document.querySelector("button")?.textContent).toBe("Button text.");
     expect(document.querySelector(".not-prose")?.textContent).toBe("Demo text.");
     expect(output()).toEqual([]);
-    expect(send.mock.calls.map(([message]) => message)).toEqual(
-      ["Hello linked world!", "after code.", "Table cell.", "List item."].map((text) =>
-        expect.objectContaining({ type: TRANSLATE, text }),
-      ),
-    );
+    expect(send.mock.calls.map(([message]) => message)).toEqual([
+      single("Hello linked world!"),
+      single("after code."),
+      batch(["Table cell.", "List item."]),
+    ]);
     expect(link.textContent).toBe("");
     expect(controller.toggle("replace")).toEqual({ ok: true, active: false });
     expect(document.body.innerHTML).toBe(original);
@@ -1072,8 +1081,16 @@ it.each([
 });
 
 it("rechecks the viewport before filling each free paragraph slot", async () => {
-  document.body.innerHTML =
-    "<p>First offscreen.</p><p>Second near.</p><p>Third visible.</p><p>Fourth near.</p><p>Fifth offscreen.</p><p>Sixth moves.</p>";
+  const labels = [
+    "First offscreen.",
+    "Second near.",
+    "Third visible.",
+    "Fourth near.",
+    "Fifth offscreen.",
+    "Sixth moves.",
+  ];
+  const texts = labels.map((label) => `${label} ${"Padding text. ".repeat(47)}`.trim());
+  document.body.innerHTML = texts.map((text) => `<p>${text}</p>`).join("");
   const elements = [...document.querySelectorAll("p")];
   const tops = [-2000, 900, 20, 1000, 3000, 4000];
   elements.forEach((element, index) =>
@@ -1089,14 +1106,14 @@ it("rechecks the viewport before filling each free paragraph slot", async () => 
     return new Promise((resolve) => pending.push(() => resolve(success(message.text))));
   });
   controller.toggle();
-  expect(sent).toEqual(["Third visible.", "Second near.", "Fourth near.", "First offscreen."]);
+  expect(sent).toEqual([texts[2], texts[1], texts[3], texts[0]]);
   tops[5] = 30;
   pending[0]?.();
   await tick();
-  expect(sent.at(-1)).toBe("Sixth moves.");
+  expect(sent.at(-1)).toBe(texts[5]);
   pending[1]?.();
   await tick();
-  expect(sent.at(-1)).toBe("Fifth offscreen.");
+  expect(sent.at(-1)).toBe(texts[4]);
   pending[2]?.();
   pending[3]?.();
   pending[4]?.();
@@ -1120,7 +1137,7 @@ it("keeps two warm GPU chunks in flight despite delayed messaging", async () => 
       capacity: () => (warm ? 2 : 1),
     };
     const controller = mount(async (message) => {
-      if (!isTranslationRequest(message)) return undefined;
+      if (!isTranslationRequest(message) && !isTranslationBatchRequest(message)) return undefined;
       await delay(5);
       const result = await scheduleTranslation(
         { signal: new AbortController().signal, onProgress: vi.fn() },
@@ -1130,7 +1147,9 @@ it("keeps two warm GPU chunks in flight despite delayed messaging", async () => 
           peak = Math.max(peak, active);
           await delay(30);
           active -= 1;
-          return success(message.text);
+          return isTranslationBatchRequest(message)
+            ? { ok: true, texts: message.texts, device: "gpu" }
+            : success(message.text);
         },
         resource,
       );
@@ -1278,20 +1297,10 @@ describe.each(["below", "replace"] as const)("表示方式 %s と翻訳先", (mo
     const controller = mount(send);
     controller.toggle(mode);
     await tick();
-    expect(send.mock.calls.map(([message]) => message)).toEqual(
-      (mode === "below"
-        ? [
-            "Autoapprover evaluates selected pull requests.",
-            "Configure approval settings.",
-            "Review important changes.",
-          ]
-        : [
-            "Autoapprover evaluates selected pull requests.",
-            "Configure approval settings.",
-            "Review important changes.",
-          ]
-      ).map((text) => expect.objectContaining({ type: TRANSLATE, text })),
-    );
+    expect(send.mock.calls.map(([message]) => message)).toEqual([
+      single("Autoapprover evaluates selected pull requests."),
+      batch(["Configure approval settings.", "Review important changes."]),
+    ]);
     expect(document.querySelector("strong")).toBe(strong);
     expect(paragraphs.map((paragraph) => paragraph.textContent)).toEqual(
       mode === "below"

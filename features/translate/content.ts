@@ -26,7 +26,8 @@ const HEADINGS = 'h1,h2,h3,h4,h5,h6,[role="heading"]';
 const PAGE_EXCLUDED_WITH_HEADINGS = `${PAGE_EXCLUDED},${HEADINGS}`;
 const english = (text: string) => /[A-Za-z]{2,}/.test(text);
 const sourceText = (element: Element, excluded = PAGE_EXCLUDED) => {
-  if (!element.querySelector(excluded)) return element.textContent?.trim() ?? "";
+  if (!element.querySelector(excluded))
+    return element.textContent?.trim().replace(/\s+/g, " ") ?? "";
   const walker = element.ownerDocument.createTreeWalker(
     element,
     NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
@@ -40,7 +41,7 @@ const sourceText = (element: Element, excluded = PAGE_EXCLUDED) => {
   );
   let text = "";
   while (walker.nextNode()) text += walker.currentNode.textContent ?? "";
-  return text.trim();
+  return text.trim().replace(/\s+/g, " ");
 };
 
 export function splitTranslationText(text: string): string[] {
@@ -449,9 +450,8 @@ export function createTranslationController({
     output?.host.setAttribute("aria-busy", "false");
   };
   const batchLabel = (entry: Entry) =>
-    entry.text.length <= 120 &&
+    entry.text.length <= 640 &&
     !/[\r\n]/.test(entry.text) &&
-    !/[.!?。！？]\s*$/.test(entry.text) &&
     !entry.element.closest(HEADINGS) &&
     entry.coversBlockText;
   const pump = async () => {
@@ -563,11 +563,8 @@ export function createTranslationController({
               if (
                 candidate.entry.mode !== entry.mode ||
                 !batchLabel(candidate.entry) ||
-                (candidate.distance === 0) !== (next.distance === 0) ||
-                Math.floor(candidate.distance / Math.max(1, win.innerHeight)) !==
-                  Math.floor(next.distance / Math.max(1, win.innerHeight)) ||
-                characters + text.length > 640 ||
-                tokens + estimate > 160
+                characters + text.length > 1200 ||
+                tokens + estimate > 320
               )
                 continue;
               batch.push([candidate.key, candidate.entry]);

@@ -124,8 +124,8 @@ export const isTranslationBatchRequest = (value: unknown): value is TranslationB
   Array.isArray(value.texts) &&
   value.texts.length >= 2 &&
   value.texts.length <= 8 &&
-  value.texts.every((text: unknown) => isText(text, 160)) &&
-  value.texts.reduce((total: number, text: string) => total + text.length, 0) <= 640;
+  value.texts.every((text: unknown) => isText(text, 640)) &&
+  value.texts.reduce((total: number, text: string) => total + text.length, 0) <= 1200;
 const hasOutputDevice = (value: Record<string, unknown>): boolean =>
   value.device === "gpu" ||
   value.device === "cpu" ||

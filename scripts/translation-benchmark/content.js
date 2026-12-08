@@ -128,6 +128,7 @@ if (new URL(location.href).searchParams.get("variant") === BENCH_VARIANT) {
       );
       const paragraphs = [...document.querySelectorAll("#fixture p")];
       const source = paragraphs.map((element) => element.textContent.trim());
+      const normalizeSource = (text) => text.trim().replace(/\s+/g, " ");
       const viewportIndexes = paragraphs.flatMap((element, index) => {
         const rect = element.getBoundingClientRect();
         return rect.top < innerHeight && rect.bottom > 0 ? [index] : [];
@@ -191,7 +192,8 @@ if (new URL(location.href).searchParams.get("variant") === BENCH_VARIANT) {
         `Expected ${expectedRequests} texts, received ${logicalCount}`,
       );
       assert(
-        JSON.stringify([...requestedTexts].sort()) === JSON.stringify([...expectedTexts].sort()),
+        JSON.stringify([...requestedTexts].map(normalizeSource).sort()) ===
+          JSON.stringify([...expectedTexts].map(normalizeSource).sort()),
         "Requested texts do not match the source paragraphs",
       );
       assert(

@@ -761,8 +761,8 @@ it("validates bounded page batches, distances and append offsets at the boundary
     { ...batch, texts: ["One"] },
     { ...batch, texts: Array(9).fill("One") },
     { ...batch, texts: ["", "Two"] },
-    { ...batch, texts: ["x".repeat(161), "Two"] },
-    { ...batch, texts: Array(5).fill("x".repeat(160)) },
+    { ...batch, texts: ["x".repeat(641), "Two"] },
+    { ...batch, texts: Array(5).fill("x".repeat(300)) },
     { ...batch, priority: "selection" },
     { ...batch, viewportDistance: Infinity },
   ])
