@@ -96,3 +96,41 @@ it("shows the Ollama pull command when the local model is missing", async () => 
     expect.objectContaining({ type: PREPARE_TRANSLATION }),
   );
 });
+
+it("downloads Chrome's native translation data with a user gesture instead of preparing PLaMo", async () => {
+  window.history.pushState({}, "", "/prepare.html?from=7&target=ja&resume=page");
+  let downloaded = false;
+  const create = vi.fn(async () => {
+    downloaded = true;
+    return {};
+  });
+  vi.stubGlobal("Translator", {
+    availability: vi.fn(async () => "downloadable"),
+    create,
+  });
+  vi.mocked(browser.runtime.sendMessage).mockImplementation((async (message: unknown) => {
+    if (typeof message === "object" && message !== null && "type" in message) {
+      if (message.type === CHECK_TRANSLATION_READINESS)
+        return {
+          ok: true,
+          readiness: downloaded
+            ? { state: "ready" }
+            : { state: "missing", reason: "not downloaded" },
+        };
+      if (message.type === TOGGLE_PAGE_TRANSLATION) return { ok: true, active: true };
+    }
+    return { ok: false, error: "unexpected message" };
+  }) as never);
+  await act(async () => root.render(<TranslationPreparation />));
+  expect(container.textContent).toContain("Chromeのオンデバイス翻訳データ");
+  expect(browser.runtime.sendMessage).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: PREPARE_TRANSLATION }),
+  );
+  const download = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Chromeの翻訳データをダウンロード",
+  );
+  expect(download).toBeDefined();
+  await act(async () => download!.click());
+  expect(create).toHaveBeenCalledWith({ sourceLanguage: "en", targetLanguage: "ja" });
+  expect(container.textContent).toContain("翻訳モデルの準備ができました");
+});

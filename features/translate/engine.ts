@@ -23,11 +23,21 @@ import {
 } from "./scheduler";
 
 type LoadedModel = { runtime: Wllama; model: TranslationModel; device: TranslationDevice };
+type ChromiumTranslator = {
+  translate(input: string, options?: { signal?: AbortSignal }): Promise<string>;
+};
+type ChromiumTranslatorFactory = {
+  availability(options: { sourceLanguage: "en"; targetLanguage: "ja" }): Promise<string>;
+  create(options: { sourceLanguage: "en"; targetLanguage: "ja" }): Promise<ChromiumTranslator>;
+};
 
 let loadedModel: LoadedModel | undefined;
 const preparingModels = new Map<TranslationModel, number>();
 const preparationMessages = new Map<TranslationModel, string>();
-type BrowserTranslation = { text: string; device: TranslationDevice };
+type BrowserTranslation = { text: string } & (
+  | { device: TranslationDevice }
+  | { provider: "chrome"; device: "unknown" }
+);
 type InFlightTranslation = {
   controller: AbortController;
   subscribers: Set<TranslationOptions>;
@@ -36,6 +46,45 @@ type InFlightTranslation = {
   text?: string;
 };
 const inFlight = new Map<string, InFlightTranslation>();
+let chromiumTranslator: Promise<ChromiumTranslator | undefined> | undefined;
+
+function createChromiumTranslator(): Promise<ChromiumTranslator | undefined> {
+  if (chromiumTranslator) return chromiumTranslator;
+  const factory = (globalThis as { Translator?: ChromiumTranslatorFactory }).Translator;
+  if (!factory) return Promise.resolve(undefined);
+  const options = { sourceLanguage: "en", targetLanguage: "ja" } as const;
+  const created = (async () => {
+    if ((await factory.availability(options)) !== "available") return undefined;
+    return factory.create(options);
+  })().catch(() => undefined);
+  chromiumTranslator = created;
+  void created.then((translator) => {
+    if (!translator && chromiumTranslator === created) chromiumTranslator = undefined;
+  });
+  return created;
+}
+
+async function translateWithChromium(
+  text: string,
+  target: TargetLanguage,
+  options: TranslationOptions,
+): Promise<BrowserTranslation | undefined> {
+  if (target !== "ja") return undefined;
+  const translator = await createChromiumTranslator();
+  if (!translator) return undefined;
+  options.signal.throwIfAborted();
+  try {
+    options.onProgress("日本語に訳しています…");
+    const translated = (await translator.translate(text, { signal: options.signal })).trim();
+    options.signal.throwIfAborted();
+    if (!translated) return undefined;
+    options.onText?.(translated);
+    return { text: translated, provider: "chrome", device: "unknown" };
+  } catch {
+    options.signal.throwIfAborted();
+    return undefined;
+  }
+}
 
 const modelUrl = (model: TranslationModel) =>
   `https://huggingface.co/pfnet/plamo-3-translate-${model}-GGUF/resolve/main/plamo-3-translate-${model}-Q4_K_M.gguf`;
@@ -205,7 +254,9 @@ async function runTranslation(
 
 export async function browserTranslationReadiness(
   model: TranslationModel,
+  target: TargetLanguage = "ja",
 ): Promise<TranslationPreparationState> {
+  if (target === "ja" && (await createChromiumTranslator())) return { state: "ready" };
   if ((preparingModels.get(model) ?? 0) > 0)
     return { state: "preparing", message: preparationMessages.get(model) };
   if (loadedModel?.model === model) return { state: "ready" };
@@ -256,12 +307,22 @@ export async function translate(
   target: TargetLanguage,
   model: TranslationModel,
   options: TranslationOptions,
-): Promise<{ text: string; device: TranslationDevice }> {
+): Promise<BrowserTranslation> {
   options.signal.throwIfAborted();
   const key = translationCacheKey({ kind: "browser", model }, target, text);
   const cached = translationCache.get(key);
-  if (cached && (cached.device === "gpu" || cached.device === "cpu"))
+  if (cached?.device === "gpu" || cached?.device === "cpu")
     return { text: cached.text, device: cached.device };
+  if (cached && "provider" in cached && cached.provider === "chrome")
+    return { text: cached.text, provider: "chrome", device: "unknown" };
+
+  if (target === "ja" && (globalThis as { Translator?: unknown }).Translator) {
+    const chromium = await translateWithChromium(text, target, options);
+    if (chromium) {
+      translationCache.set(key, chromium);
+      return chromium;
+    }
+  }
 
   let entry = inFlight.get(key);
   if (!entry) {

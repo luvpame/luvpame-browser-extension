@@ -42,7 +42,10 @@ browser.runtime.onMessage.addListener((message: unknown, sender, respond) => {
           provider.kind === "browser"
             ? await (
                 await import("../../features/translate/engine")
-              ).browserTranslationReadiness(provider.model)
+              ).browserTranslationReadiness(
+                provider.model,
+                message.target === "ja-easy" ? "ja-easy" : "ja",
+              )
             : await (
                 await import("../../features/translate/ollama")
               ).ollamaTranslationReadiness(provider.model);

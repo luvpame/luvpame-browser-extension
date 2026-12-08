@@ -771,3 +771,54 @@ it("aborts inference after the last subscriber cancels and shares an immediate r
   expect(await duplicateRetry).toEqual(await retry);
   expect(mocks.complete).toHaveBeenCalledTimes(2);
 });
+
+describe("Chromium built-in translation", () => {
+  const stubTranslator = (translate = vi.fn(async () => " Chromeの訳 ")) => {
+    const api = {
+      availability: vi.fn(async () => "available"),
+      create: vi.fn(async () => ({ translate })),
+    };
+    vi.stubGlobal("Translator", api);
+    return { api, translate };
+  };
+
+  it("uses an available Chromium translator before PLaMo and caches the result", async () => {
+    const { api, translate: chromiumTranslate } = stubTranslator();
+    const { translate } = await import("./engine");
+    expect(await translate("Hello", "ja", "0.8b", options())).toEqual({
+      text: "Chromeの訳",
+      provider: "chrome",
+      device: "unknown",
+    });
+    expect(api.create).toHaveBeenCalledOnce();
+    expect(chromiumTranslate).toHaveBeenCalledWith(
+      "Hello",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(mocks.load).not.toHaveBeenCalled();
+    expect(mocks.complete).not.toHaveBeenCalled();
+    expect((await translate("Hello", "ja", "0.8b", options())).text).toBe("Chromeの訳");
+    expect(chromiumTranslate).toHaveBeenCalledOnce();
+  });
+
+  it("reports readiness without requiring a downloaded PLaMo model", async () => {
+    stubTranslator();
+    const { browserTranslationReadiness } = await import("./engine");
+    expect(await browserTranslationReadiness("0.8b")).toEqual({ state: "ready" });
+    expect(mocks.cachedModels).not.toHaveBeenCalled();
+    expect(await browserTranslationReadiness("0.8b", "ja-easy")).toEqual({
+      state: "missing",
+      reason: "選択した翻訳モデルがこの端末にダウンロードされていません。",
+    });
+  });
+
+  it("falls back to PLaMo when Chromium translation is downloadable or easy Japanese is requested", async () => {
+    const { api, translate: chromiumTranslate } = stubTranslator();
+    api.availability.mockResolvedValueOnce("downloadable");
+    const { translate } = await import("./engine");
+    expect((await translate("Hello", "ja", "0.8b", options())).device).toBe("gpu");
+    expect((await translate("Hello", "ja-easy", "0.8b", options())).device).toBe("gpu");
+    expect(chromiumTranslate).not.toHaveBeenCalled();
+    expect(mocks.complete).toHaveBeenCalledTimes(2);
+  });
+});

@@ -203,7 +203,7 @@ it("reports browser and Ollama readiness through the provider boundary", async (
       ),
     ),
   ).toEqual({ ok: true, readiness: { state: "missing", reason: "not downloaded" } });
-  expect(mocks.browserReadiness).toHaveBeenCalledWith("0.8b");
+  expect(mocks.browserReadiness).toHaveBeenCalledWith("0.8b", "ja");
   expect(
     await new Promise((resolve) =>
       listener(

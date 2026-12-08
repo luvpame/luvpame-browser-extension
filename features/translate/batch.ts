@@ -37,6 +37,10 @@ export async function translateBatch(
     return { texts: results.map((result) => result.text), device: "unknown", provider: "ollama" };
   }
   const { translate } = await import("./engine");
+  const outputOf = (result: Awaited<ReturnType<typeof translate>>) =>
+    "provider" in result
+      ? { provider: result.provider, device: "unknown" as const }
+      : { device: result.device };
   if (!texts.some((text) => /[\r\n]/.test(text))) {
     try {
       const result = await translate(
@@ -47,7 +51,7 @@ export async function translateBatch(
       );
       options.signal.throwIfAborted();
       const translated = readBatch(result.text, texts);
-      if (translated) return { texts: translated, device: result.device };
+      if (translated) return { texts: translated, ...outputOf(result) };
     } catch (error) {
       options.signal.throwIfAborted();
       if (error instanceof Error && error.name === "AbortError") throw error;
@@ -59,5 +63,5 @@ export async function translateBatch(
   );
   const first = results[0];
   if (!first) throw new Error("翻訳リクエストが空です。");
-  return { texts: results.map((result) => result.text), device: first.device };
+  return { texts: results.map((result) => result.text), ...outputOf(first) };
 }

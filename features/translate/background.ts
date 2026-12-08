@@ -123,11 +123,13 @@ export const registerTranslationBackground = (): void => {
   };
   const readProviderReadiness = async (
     provider: TranslationProvider,
+    target: TargetLanguage = "ja",
   ): Promise<TranslationPreparationState> => {
     await ensureOffscreen();
     const result: unknown = await browser.runtime.sendMessage({
       type: OFFSCREEN_TRANSLATION_READINESS,
       provider,
+      target,
     });
     if (!isTranslationReadinessResult(result))
       throw new Error("翻訳モデルの状態を確認できませんでした。");
@@ -155,7 +157,13 @@ export const registerTranslationBackground = (): void => {
       void (async () => {
         try {
           const provider = await readTranslationSettings();
-          respond({ ok: true, readiness: await readProviderReadiness(provider) });
+          respond({
+            ok: true,
+            readiness: await readProviderReadiness(
+              provider,
+              message.target === "ja-easy" ? "ja-easy" : "ja",
+            ),
+          });
         } catch (error) {
           respond({ ok: false, error: errorText(error) });
         }
@@ -296,7 +304,7 @@ export const registerTranslationBackground = (): void => {
         let admission = sessionAdmissions.get(sessionId);
         if (!admission) {
           admission = (async () => {
-            const readiness = await readProviderReadiness(provider);
+            const readiness = await readProviderReadiness(provider, message.target);
             if (readiness.state !== "ready") {
               await openTranslationPreparation(route.tabId, message.target, {
                 activate: message.priority === "selection",
@@ -354,7 +362,7 @@ export const registerTranslationBackground = (): void => {
   const toggle = async (tabId: number, target: TargetLanguage = "ja") => {
     if (!(await readFeatures()).translationEnabled) throw new Error("翻訳機能はOFFです。");
     const provider = await readTranslationSettings();
-    const readiness = await readProviderReadiness(provider);
+    const readiness = await readProviderReadiness(provider, target);
     if (readiness.state !== "ready") {
       await openTranslationPreparation(tabId, target, { resume: "page" });
       return { ok: true, preparation: true };

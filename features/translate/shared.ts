@@ -60,7 +60,9 @@ export type TranslationOptions = {
   priority?: TranslationPriority;
   viewportDistance?: () => number;
 };
-type TranslationOutput = { device: TranslationDevice } | { provider: "ollama"; device: "unknown" };
+type TranslationOutput =
+  | { device: TranslationDevice }
+  | { provider: "ollama" | "chrome"; device: "unknown" };
 export type PrepareTranslationResult =
   | { ok: true; device: TranslationDevice }
   | { ok: false; error: string };
@@ -129,7 +131,7 @@ export const isTranslationBatchRequest = (value: unknown): value is TranslationB
 const hasOutputDevice = (value: Record<string, unknown>): boolean =>
   value.device === "gpu" ||
   value.device === "cpu" ||
-  (value.provider === "ollama" && value.device === "unknown");
+  ((value.provider === "ollama" || value.provider === "chrome") && value.device === "unknown");
 export const isPrepareTranslationResult = (value: unknown): value is PrepareTranslationResult =>
   isRecord(value) &&
   ((value.ok === true && (value.device === "gpu" || value.device === "cpu")) ||

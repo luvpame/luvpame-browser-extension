@@ -19,10 +19,19 @@ import {
 type ViewState =
   | { phase: "loading" }
   | { phase: "preparing"; message: string }
+  | { phase: "native"; error?: string }
+  | { phase: "native-preparing" }
   | { phase: "ready"; device?: TranslationDevice; message?: string }
   | { phase: "failed"; error: string }
   | { phase: "ollama"; state: Extract<TranslationPreparationState, { state: "missing" | "error" }> }
   | { phase: "resuming" };
+
+type ChromiumTranslatorFactory = {
+  availability: (options: { sourceLanguage: string; targetLanguage: string }) => Promise<string>;
+  create: (options: { sourceLanguage: string; targetLanguage: string }) => Promise<unknown>;
+};
+const chromiumTranslator = () =>
+  (globalThis as { Translator?: ChromiumTranslatorFactory }).Translator;
 
 const modelLabels: Record<TranslationModel, string> = {
   "0.8b": "PLaMo 3 Translate 0.8B（約573MB）",
@@ -53,6 +62,21 @@ export function TranslationPreparation() {
       throw new Error("翻訳モデルの状態を確認できませんでした。");
     if (!result.ok) throw new Error(result.error);
     return result.readiness;
+  };
+
+  const prepareNativeTranslator = async () => {
+    setView({ phase: "native-preparing" });
+    try {
+      const factory = chromiumTranslator();
+      if (!factory) throw new Error("このブラウザではChromeの翻訳機能を利用できません。");
+      await factory.create({ sourceLanguage: "en", targetLanguage: "ja" });
+      const readiness = await readReadiness();
+      if (readiness.state !== "ready")
+        throw new Error("Chromeの翻訳データを有効化できませんでした。");
+      setView({ phase: "ready" });
+    } catch (error) {
+      setView({ phase: "native", error: errorText(error) });
+    }
   };
 
   const prepareBrowserModel = async (
@@ -103,13 +127,23 @@ export function TranslationPreparation() {
         if (disposed) return;
         if (nextProvider.kind === "browser") {
           if (readiness.state === "ready") setView({ phase: "ready" });
-          else
-            void prepareBrowserModel(
-              nextProvider.model,
-              readiness.state === "preparing"
-                ? (readiness.message ?? "翻訳の準備をしています…")
-                : "翻訳の準備をしています…",
-            );
+          else {
+            const nativeAvailability =
+              sourceTarget === "ja"
+                ? await chromiumTranslator()
+                    ?.availability({ sourceLanguage: "en", targetLanguage: "ja" })
+                    .catch(() => undefined)
+                : undefined;
+            if (nativeAvailability === "downloadable" || nativeAvailability === "downloading")
+              setView({ phase: "native" });
+            else
+              void prepareBrowserModel(
+                nextProvider.model,
+                readiness.state === "preparing"
+                  ? (readiness.message ?? "翻訳の準備をしています…")
+                  : "翻訳の準備をしています…",
+              );
+          }
           return;
         }
         if (readiness.state === "ready") setView({ phase: "ready" });
@@ -194,7 +228,11 @@ export function TranslationPreparation() {
     <main className="prepare-page">
       <section
         className="prepare-card"
-        aria-busy={view.phase === "preparing" || view.phase === "loading"}
+        aria-busy={
+          view.phase === "preparing" ||
+          view.phase === "native-preparing" ||
+          view.phase === "loading"
+        }
       >
         <div className="brand">
           <img src="/icon/48.png" width="48" height="48" alt="" />
@@ -213,7 +251,9 @@ export function TranslationPreparation() {
             翻訳には、この端末のOllamaで使えるPLaMo Translate GGUFモデルが必要です。
           </p>
         )}
-        {(view.phase === "preparing" || view.phase === "loading") && (
+        {(view.phase === "preparing" ||
+          view.phase === "native-preparing" ||
+          view.phase === "loading") && (
           <>
             <div
               className={`prepare-progress${progress === undefined ? " indeterminate" : ""}`}
@@ -230,8 +270,24 @@ export function TranslationPreparation() {
               />
             </div>
             <p role="status" className="prepare-status">
-              {view.phase === "loading" ? "翻訳モデルの状態を確認しています…" : view.message}
+              {view.phase === "loading"
+                ? "翻訳モデルの状態を確認しています…"
+                : view.phase === "native-preparing"
+                  ? "Chromeの翻訳データをダウンロードしています…"
+                  : view.message}
             </p>
+          </>
+        )}
+        {view.phase === "native" && (
+          <>
+            <p className="prepare-status">
+              Chromeのオンデバイス翻訳データをダウンロードすると、大きなPLaMoモデルを準備しなくても高速に翻訳できます。
+            </p>
+            {view.error && (
+              <p role="alert" className="prepare-status error">
+                {view.error}
+              </p>
+            )}
           </>
         )}
         {view.phase === "ready" && (
@@ -261,6 +317,15 @@ export function TranslationPreparation() {
           </div>
         )}
         <div className="prepare-actions">
+          {view.phase === "native" && (
+            <button
+              type="button"
+              className="primary-action"
+              onClick={() => void prepareNativeTranslator()}
+            >
+              Chromeの翻訳データをダウンロード
+            </button>
+          )}
           {view.phase === "ready" && canResume && (
             <button
               type="button"
