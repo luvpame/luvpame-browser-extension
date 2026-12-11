@@ -306,6 +306,27 @@ it("translates the Guide independently while page translation is disabled", asyn
   );
 });
 
+it("accepts a Guide request when sender metadata still has the previous SPA URL", async () => {
+  api.storage.local.get.mockResolvedValue({ translationEnabled: false });
+  registerTranslationBackground();
+  const listener = api.runtime.onMessage.addListener.mock.calls[0]![0];
+  const result = await new Promise((resolve) =>
+    listener(
+      {
+        ...request,
+        feature: "linear-review-guide",
+        pageUrl: "https://linear.app/workspace/review/example/review",
+      },
+      { ...sender, url: "https://linear.app/workspace/review/example" },
+      resolve,
+    ),
+  );
+  expect(result).toMatchObject({ ok: true, text: "こんにちは" });
+  expect(api.runtime.sendMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ type: OFFSCREEN_TRANSLATE, text: request.text }),
+  );
+});
+
 it.each([
   { url: "https://linear.app/workspace/review/example/review", enabled: false },
   { url: "https://linear.app/workspace/review/example", enabled: true },

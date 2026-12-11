@@ -289,7 +289,7 @@ export const registerTranslationBackground = (): void => {
       try {
         const features = await readFeatures();
         const access = translationAccess[message.feature ?? "page"];
-        if (access.site && !access.site.url.test(sender.url ?? ""))
+        if (access.site && !access.site.url.test(message.pageUrl ?? sender.url ?? ""))
           throw new Error(access.site.error);
         if (!features[access.setting]) throw new Error(access.off);
         const provider = await readTranslationSettings();
