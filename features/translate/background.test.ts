@@ -66,6 +66,11 @@ const request = {
   target: "ja",
 };
 const sender = { id: "test-extension", tab: { id: 7 }, frameId: 0, url: "https://example.com" };
+const senderOn = (url: string) => ({
+  ...sender,
+  url,
+  tab: { ...sender.tab, url },
+});
 const menus = new Map<string | number, Browser.contextMenus.CreateProperties>();
 const menuIds = ["luvpame:page-translation", "luvpame:easy-page-translation"];
 
@@ -296,7 +301,7 @@ it("translates the Guide independently while page translation is disabled", asyn
   const result = await new Promise((resolve) =>
     listener(
       { ...request, feature: "linear-review-guide" },
-      { ...sender, url: "https://linear.app/workspace/review/example/review" },
+      senderOn("https://linear.app/workspace/review/example/review"),
       resolve,
     ),
   );
@@ -306,24 +311,43 @@ it("translates the Guide independently while page translation is disabled", asyn
   );
 });
 
-it("accepts a Guide request when sender metadata still has the previous SPA URL", async () => {
+it("uses the current tab URL when the sender context still has the previous SPA URL", async () => {
   api.storage.local.get.mockResolvedValue({ translationEnabled: false });
   registerTranslationBackground();
   const listener = api.runtime.onMessage.addListener.mock.calls[0]![0];
   const result = await new Promise((resolve) =>
     listener(
+      { ...request, feature: "linear-review-guide" },
       {
-        ...request,
-        feature: "linear-review-guide",
-        pageUrl: "https://linear.app/workspace/review/example/review",
+        ...senderOn("https://linear.app/workspace/review/example/review"),
+        url: "https://linear.app/workspace/review/example",
       },
-      { ...sender, url: "https://linear.app/workspace/review/example" },
       resolve,
     ),
   );
   expect(result).toMatchObject({ ok: true, text: "こんにちは" });
   expect(api.runtime.sendMessage).toHaveBeenCalledWith(
     expect.objectContaining({ type: OFFSCREEN_TRANSLATE, text: request.text }),
+  );
+});
+
+it("rejects a Guide request when the current tab has left the Guide", async () => {
+  api.storage.local.get.mockResolvedValue({ translationEnabled: false });
+  registerTranslationBackground();
+  const listener = api.runtime.onMessage.addListener.mock.calls[0]![0];
+  const result = await new Promise((resolve) =>
+    listener(
+      { ...request, feature: "linear-review-guide" },
+      {
+        ...senderOn("https://linear.app/workspace/review/example"),
+        url: "https://linear.app/workspace/review/example/review",
+      },
+      resolve,
+    ),
+  );
+  expect(result).toMatchObject({ ok: false });
+  expect(api.runtime.sendMessage).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: OFFSCREEN_TRANSLATE }),
   );
 });
 
@@ -336,7 +360,7 @@ it.each([
   registerTranslationBackground();
   const listener = api.runtime.onMessage.addListener.mock.calls[0]![0];
   const result = await new Promise((resolve) =>
-    listener({ ...request, feature: "linear-review-guide" }, { ...sender, url }, resolve),
+    listener({ ...request, feature: "linear-review-guide" }, senderOn(url), resolve),
   );
   expect(result).toMatchObject({ ok: false });
   expect(api.runtime.sendMessage).not.toHaveBeenCalledWith(
@@ -354,7 +378,7 @@ it.each(["https://x.com/home", "https://twitter.com/someone/status/1"])(
     registerTranslationBackground();
     const listener = api.runtime.onMessage.addListener.mock.calls[0]![0];
     const result = await new Promise((resolve) =>
-      listener({ ...request, feature: "x-auto-translation" }, { ...sender, url }, resolve),
+      listener({ ...request, feature: "x-auto-translation" }, senderOn(url), resolve),
     );
     expect(result).toMatchObject({ ok: true, text: "こんにちは" });
     expect(api.runtime.sendMessage).toHaveBeenCalledWith(
@@ -373,7 +397,7 @@ it.each([
   registerTranslationBackground();
   const listener = api.runtime.onMessage.addListener.mock.calls[0]![0];
   const result = await new Promise((resolve) =>
-    listener({ ...request, feature: "x-auto-translation" }, { ...sender, url }, resolve),
+    listener({ ...request, feature: "x-auto-translation" }, senderOn(url), resolve),
   );
   expect(result).toMatchObject({ ok: false });
   expect(api.runtime.sendMessage).not.toHaveBeenCalledWith(
@@ -570,7 +594,7 @@ it("opens an inactive reloadable preparation page for automatic translation", as
   const result = await new Promise((resolve) =>
     listener(
       { ...request, feature: "x-auto-translation" },
-      { ...sender, url: "https://x.com/home" },
+      senderOn("https://x.com/home"),
       resolve,
     ),
   );
@@ -595,11 +619,7 @@ it("serializes preparation tab opening and lets an explicit request activate it"
   );
   registerTranslationBackground();
   const listener = api.runtime.onMessage.addListener.mock.calls[0]?.[0];
-  listener(
-    { ...request, feature: "x-auto-translation" },
-    { ...sender, url: "https://x.com/home" },
-    vi.fn(),
-  );
+  listener({ ...request, feature: "x-auto-translation" }, senderOn("https://x.com/home"), vi.fn());
   listener(
     { ...request, requestId: "request-2", priority: "selection" },
     { ...sender, tab: { id: 8 } },

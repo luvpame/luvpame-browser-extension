@@ -66,7 +66,6 @@ describe("Linear Review Guide翻訳", () => {
           text,
           target: "ja",
           feature: "linear-review-guide",
-          pageUrl: window.location.href,
         }),
       ),
     );

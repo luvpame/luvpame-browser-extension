@@ -21,7 +21,7 @@ export function createLinearReviewGuideController({
     send: (message) =>
       send(
         isRecord(message) && (message.type === TRANSLATE || message.type === TRANSLATE_BATCH)
-          ? { ...message, feature: "linear-review-guide", pageUrl: doc.location.href }
+          ? { ...message, feature: "linear-review-guide" }
           : message,
       ),
   });

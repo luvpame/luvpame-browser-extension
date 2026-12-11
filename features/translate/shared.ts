@@ -80,7 +80,6 @@ export type TranslationRequest = {
   priority: TranslationPriority;
   viewportDistance?: number;
   feature?: TranslationFeature;
-  pageUrl?: string;
 };
 export type TranslationBatchRequest = Omit<TranslationRequest, "type" | "text" | "priority"> & {
   type: typeof TRANSLATE_BATCH;
@@ -108,7 +107,6 @@ const hasRequestFields = (value: Record<string, unknown>): boolean =>
   isSessionId(value.sessionId) &&
   isSessionId(value.requestId) &&
   (value.viewportDistance === undefined || isViewportDistance(value.viewportDistance)) &&
-  (value.pageUrl === undefined || typeof value.pageUrl === "string") &&
   (value.feature === undefined ||
     value.feature === "linear-review-guide" ||
     value.feature === "x-auto-translation");
